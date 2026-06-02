@@ -1,0 +1,73 @@
+# @livid/vimeo-migrator-wordpress
+
+## 1.0.12
+
+### Patch Changes
+
+- 35ae783: chore: publish to the WordPress.org plugin directory. Tagged releases now deploy to wp.org via the 10up deploy action (slug `livid-video-hosting`), with the plugin icon shipped as a listing asset. The self-hosted download now installs to `wp-content/plugins/livid-video-hosting/` — the same slug as wp.org — so a site can move to the wp.org listing and keep updating in place. The readme.txt `Stable tag` is now stamped at release time so wp.org serves the right version.
+
+## 1.0.11
+
+### Patch Changes
+
+- dc2e0a2: fix: WordPress admin now shows the correct plugin version. The `pnpm release` script stamps the version into the `Version:` header and `LIVID_VERSION` constant in `livid.php` before committing, instead of leaving them at the source default of `1.0.0`.
+
+## 1.0.10
+
+### Patch Changes
+
+- 76fc39c: fix: Gutenberg embed migration now strips stale `wp-embed-aspect-*` / `wp-has-aspect-ratio` classes from the rewritten block so they don't stack with Livid's own aspect-ratio wrapper (which previously caused embeds to render at roughly 2× the intended height). Also adds local-dev oEmbed reachability so the WP Docker container can talk to the host's Livid app — no effect on production / staging.
+
+## 1.0.9
+
+### Patch Changes
+
+- f22a3a0: chore: gh-pages site now has a landing page with a "Download latest" CTA and a listing of all available versions. No plugin behaviour change.
+
+## 1.0.8
+
+### Patch Changes
+
+- 000d811: chore: release zips are now published to a public gh-pages branch — stable download URLs at `https://lividvideo.github.io/vimeo-migrator-plugins/livid-latest.zip` and `livid-<version>.zip`. No plugin behaviour change.
+
+## 1.0.7
+
+### Patch Changes
+
+- e39724c: chore: release artifacts are now versioned (e.g. `livid-1.0.7.zip`) and GitHub release notes are pulled from the CHANGELOG entry for the version. No plugin behaviour change.
+
+## 1.0.6
+
+### Patch Changes
+
+- fix: Livid Video Gutenberg block toolbar and outline now appear when hovering anywhere over the player, not just the outermost edge.
+
+## 1.0.5
+
+### Patch Changes
+
+- 8881660: feat: Elementor support — first-class Livid Video widget plus Vimeo migration for Elementor pages. Vimeo Video widgets convert in-place to the new widget with settings carried over; HTML and Text Editor widgets keep their type and have iframe srcs swapped.
+
+## 1.0.4
+
+### Patch Changes
+
+- feat: add livid gutenberg block
+
+## 1.0.3
+
+### Patch Changes
+
+- fix: correct urls for livid api
+
+## 1.0.2
+
+### Patch Changes
+
+- external api clarification added to readme
+
+## 1.0.1
+
+### Patch Changes
+
+- intial release of vimeo migrator

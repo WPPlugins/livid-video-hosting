@@ -1,0 +1,107 @@
+=== Livid - Video Hosting ===
+Contributors: livid
+Tags: video, embed, vimeo, livid, migration
+Requires at least: 6.5
+Tested up to: 6.9
+Requires PHP: 7.4
+Stable tag: 1.0.12
+License: MIT
+License URI: https://opensource.org/licenses/MIT
+
+Embed Livid videos and migrate from Vimeo to Livid seamlessly.
+
+== Description ==
+
+Livid is a video hosting platform. This plugin serves two purposes:
+
+1. **Enable Livid embeds** — Register Livid as an oEmbed provider so pasting Livid URLs into WordPress automatically creates video embeds, just like YouTube or Vimeo.
+
+2. **Migrate from Vimeo** — Scan your WordPress post content for Vimeo videos and replace them with equivalent Livid videos via the Livid platform.
+
+= Key Features =
+
+* **Automatic embeds** — Paste any livid.com URL and it auto-embeds
+* **Complete scanning** — Finds Vimeo iframes, Gutenberg embed blocks, bare URLs, `[embed]` shortcodes, and `[vimeo]` shortcodes
+* **Background processing** — Scan and migration run as Action Scheduler jobs so they won't time out on large sites
+* **Safe replacement** — Only replaces the specific videos you select through the Livid migration popup
+* **Revision tracking** — Each migrated post gets a revision tagged with the migration run ID
+* **Permanent install** — Keep the plugin active for continued Livid embed support
+
+= How It Works =
+
+The plugin registers Livid as an oEmbed provider, which is active immediately upon installation. For migration:
+
+1. Go to Settings > Livid and click "Start Scan"
+2. The plugin scans post content across all public post types for Vimeo embeds
+3. A popup opens where you select which videos to migrate and map them to Livid video IDs
+4. The plugin rewrites the selected embeds in the background
+
+= Scope =
+
+Migration scans and rewrites `post_content` only. Post meta, widget content, theme settings, and page builder data stored outside `post_content` are not modified.
+
+== Installation ==
+
+1. Upload the plugin files to `/wp-content/plugins/livid/`
+2. Activate the plugin through the 'Plugins' screen in WordPress
+3. Go to Settings > Livid to run a migration (optional)
+
+Livid embeds work immediately after activation. Migration requires a Livid account.
+
+== Frequently Asked Questions ==
+
+= Do I need a Livid account to use this plugin? =
+
+No. The plugin enables Livid embeds for everyone. You only need a Livid account if you want to migrate existing Vimeo embeds.
+
+= Will this break my existing Vimeo embeds? =
+
+No. The migration only replaces the specific Vimeo embeds you select. Anything you don't select remains untouched.
+
+= Can I undo the migration? =
+
+Each migrated post creates a WordPress revision tagged with the migration run ID, so you can revert individual posts. Back up your database before running a large migration.
+
+= What embed formats are supported? =
+
+Gutenberg embed blocks, raw iframes, bare Vimeo URLs (auto-embeds), `[embed]` shortcodes, and `[vimeo]` shortcodes.
+
+== External Services ==
+This plugin interacts with Livid in two ways:
+1. Video migration
+When you initiate a migration, the plugin sends a listing of Vimeo videos found on your site along with basic information about the pages they appear on. This is necessary so that Livid can match the Vimeo videos on your site to the ones you have uploaded to your Livid account. No data is sent unless you actively start a migration.
+2. oEmbed provider
+This plugin registers Livid as an oEmbed provider in WordPress. When a Livid video URL is embedded in a post or page, WordPress will make a request to Livid's oEmbed endpoint to retrieve embed information (such as the video title and player HTML). This happens whenever a post containing a Livid embed is edited or its embed cache is refreshed.
+Both interactions are in line with Livid's [terms of service](https://support.livid.com/article/18-livid-terms-of-service) and [privacy policy](https://support.livid.com/article/17-livid-privacy-policy).
+
+== Changelog ==
+
+= 1.0.11 =
+* Fix: WordPress admin now displays the correct plugin version.
+
+= 1.0.10 =
+* Fix: migrated Gutenberg embeds no longer inherit stale aspect-ratio classes that made them render at roughly double height.
+
+= 1.0.6 =
+* Fix: the Livid Video block toolbar and outline now appear when hovering anywhere over the player, not just its outer edge.
+
+= 1.0.5 =
+* New: Elementor support — a first-class Livid Video widget, plus Vimeo migration for Elementor pages (Vimeo Video widgets convert in place; HTML and Text Editor widgets keep their type with iframe sources swapped).
+
+= 1.0.4 =
+* New: Livid Video Gutenberg block.
+
+= 1.0.3 =
+* Fix: corrected Livid API URLs.
+
+= 1.0.0 =
+* Initial release.
+* Livid oEmbed provider registration.
+* Vimeo embed scanning (raw iframes, Gutenberg embed blocks, bare URLs, `[embed]` shortcodes, and `[vimeo]` shortcodes).
+* Background migration via Action Scheduler.
+* Livid API integration with signed manifests.
+
+== Upgrade Notice ==
+
+= 1.0.11 =
+First WordPress.org release of the Livid plugin, bundling the Gutenberg block, Elementor support, and Vimeo migration tools.

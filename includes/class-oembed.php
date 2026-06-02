@@ -1,0 +1,110 @@
+<?php
+
+namespace Livid;
+
+defined( 'ABSPATH' ) || exit;
+
+final class OEmbed {
+
+    public function __construct() {
+        $this->register_provider();
+        add_filter( 'embed_oembed_html', [ $this, 'fix_livid_sandbox_attribute' ], 20, 4 );
+        add_filter( 'http_request_host_is_external', [ $this, 'allow_livid_host' ], 10, 2 );
+        add_filter( 'http_allowed_safe_ports', [ $this, 'allow_livid_port' ], 10, 2 );
+    }
+
+    /**
+     * Allow wp_safe_remote_get to reach the configured Livid server host
+     * even when it resolves to a private IP (host.docker.internal in
+     * local-dev). Without this, WP's wp_http_validate_url silently rejects
+     * the oEmbed fetch and the editor shows "could not be embedded".
+     *
+     * Only flips false → true; never overrides an already-allowed request.
+     */
+    public function allow_livid_host( $external, $host ) {
+        if ( $external ) {
+            return $external;
+        }
+        $server_host = wp_parse_url( Config::server_web_url(), PHP_URL_HOST );
+        return $server_host && strcasecmp( $host, $server_host ) === 0;
+    }
+
+    /**
+     * Allow wp_safe_remote_get to reach a non-standard port on the Livid
+     * server host (e.g. :3000 in local-dev). WP's port allowlist defaults
+     * to [80, 443, 8080]; we add the configured Livid port for matching
+     * hosts only.
+     */
+    public function allow_livid_port( $ports, $host ) {
+        $server_url = Config::server_web_url();
+        $server_host = wp_parse_url( $server_url, PHP_URL_HOST );
+        if ( ! $server_host || strcasecmp( $host, $server_host ) !== 0 ) {
+            return $ports;
+        }
+        $server_port = wp_parse_url( $server_url, PHP_URL_PORT );
+        if ( $server_port && ! in_array( (int) $server_port, $ports, true ) ) {
+            $ports[] = (int) $server_port;
+        }
+        return $ports;
+    }
+
+    public function register_provider(): void {
+        // Pattern is matched against URLs in post content (browser-facing
+        // host), but the endpoint URL is fetched server-side from inside
+        // the WP runtime — they can differ in local-dev where the WP
+        // container reaches the host via host.docker.internal.
+        $web      = Config::web_url();
+        $endpoint = Config::server_web_url() . '/oembed';
+        wp_oembed_add_provider( $web . '/watch/*', $endpoint );
+        wp_oembed_add_provider( $web . '/video/*', $endpoint );
+        wp_oembed_add_provider( $web . '/embed/*', $endpoint );
+    }
+
+    private const LIVID_HOSTS = [
+        'livid.com',
+        'staging.livid.com',
+    ];
+
+    /**
+     * Ensure Livid oEmbed iframes include allow-same-origin in their sandbox attribute.
+     *
+     * Matches any known Livid host, not just the currently configured environment,
+     * because migrated content may point to production or staging regardless of LIVID_ENV.
+     *
+     * @param string $html    The oEmbed HTML.
+     * @param string $url     The original URL.
+     * @param array  $attr    Embed attributes.
+     * @param int    $post_id Post ID.
+     * @return string
+     */
+    public function fix_livid_sandbox_attribute( $html, $url, $attr, $post_id ) {
+        if ( ! $this->is_livid_content( $url, $html ) ) {
+            return $html;
+        }
+
+        $html = preg_replace_callback(
+            '/sandbox=(["\'])([^"\']*)\1/',
+            function ( $m ) {
+                $tokens = preg_split( '/\s+/', trim( $m[2] ) );
+                if ( ! in_array( 'allow-same-origin', $tokens, true ) ) {
+                    $tokens[] = 'allow-same-origin';
+                }
+                return 'sandbox="' . trim( implode( ' ', array_filter( $tokens ) ) ) . '"';
+            },
+            $html
+        );
+
+        return $html;
+    }
+
+    private function is_livid_content( string $url, string $html ): bool {
+        $haystack = $url . ' ' . $html;
+        foreach ( self::LIVID_HOSTS as $host ) {
+            if ( strpos( $haystack, $host ) !== false ) {
+                return true;
+            }
+        }
+        $configured_host = Config::web_host();
+        return strpos( $haystack, $configured_host ) !== false;
+    }
+}

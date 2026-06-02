@@ -1,0 +1,195 @@
+.livid-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 20px 0;
+    border-bottom: 1px solid #ddd;
+    margin-bottom: 30px;
+}
+
+.livid-logo h2 {
+    margin: 0;
+    color: #2271b1;
+}
+
+.livid-oembed-status .description {
+    margin: 0;
+    color: #50575e;
+}
+
+.livid-migration-section {
+    background: #fff;
+    border: 1px solid #c3c4c7;
+    box-shadow: 0 1px 1px rgba(0, 0, 0, 0.04);
+    padding: 20px;
+    margin-bottom: 20px;
+}
+
+.livid-migration-section h2 {
+    margin-top: 0;
+    border-bottom: 1px solid #ddd;
+    padding-bottom: 10px;
+}
+
+.livid-scope-notice {
+    background: #f0f6fc;
+    border: 1px solid #c3c4c7;
+    border-left: 4px solid #72aee6;
+    padding: 8px 12px;
+    margin-bottom: 16px;
+}
+
+.livid-scope-notice p {
+    margin: 0;
+    font-size: 13px;
+}
+
+.livid-results {
+    margin-top: 20px;
+    padding: 15px;
+    background: #f6f7f7;
+    border: 1px solid #ddd;
+}
+
+.livid-results-toolbar {
+    display: flex;
+    justify-content: flex-end;
+    margin-bottom: 12px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid #ddd;
+}
+
+.livid-results h3 {
+    margin-top: 0;
+}
+
+.livid-results table {
+    margin-top: 15px;
+}
+
+.livid-status-badge {
+    display: inline-block;
+    padding: 3px 8px;
+    border-radius: 3px;
+    font-size: 12px;
+    font-weight: 500;
+}
+
+.livid-status-ready {
+    background: #d4edda;
+    color: #155724;
+    border: 1px solid #c3e6cb;
+}
+
+.livid-status-missing {
+    background: #f8d7da;
+    color: #721c24;
+    border: 1px solid #f5c6cb;
+}
+
+.livid-loading {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 15px;
+    background: #f6f7f7;
+    border: 1px solid #ddd;
+    margin-top: 15px;
+}
+
+.livid-loading .spinner {
+    float: none;
+    margin: 0;
+}
+
+.livid-migration-complete {
+    padding: 15px;
+    background: #d4edda;
+    border: 1px solid #c3e6cb;
+    border-radius: 4px;
+}
+
+.livid-migration-complete h3 {
+    color: #155724;
+    margin-top: 0;
+}
+
+.livid-migration-complete ul {
+    margin-left: 20px;
+}
+
+#livid-migrate-actions {
+    margin-top: 20px;
+    padding-top: 15px;
+    border-top: 1px solid #ddd;
+}
+
+/* Progress bar */
+
+.livid-progress-section {
+    margin: 16px 0;
+    padding: 16px;
+    background: #f6f7f7;
+    border: 1px solid #ddd;
+    border-radius: 4px;
+}
+
+.livid-progress-bar-container {
+    width: 100%;
+    height: 20px;
+    background: #e0e0e0;
+    border-radius: 3px;
+    overflow: hidden;
+    margin-bottom: 8px;
+}
+
+.livid-progress-bar {
+    height: 100%;
+    background: #2271b1;
+    border-radius: 3px;
+    transition: width 0.3s ease;
+}
+
+.livid-progress-text {
+    margin: 0 0 8px;
+    font-size: 13px;
+    color: #50575e;
+}
+
+.livid-cancel-btn {
+    color: #b32d2e;
+    border-color: #b32d2e;
+}
+
+.livid-cancel-btn:hover {
+    background: #b32d2e;
+    color: #fff;
+    border-color: #b32d2e;
+}
+
+/* Action buttons row */
+
+.livid-action-buttons {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-top: 12px;
+}
+
+#livid-resume-btn {
+    color: #2271b1;
+    border-color: #2271b1;
+}
+
+/* Advisory / warnings */
+
+#livid-advisory,
+#livid-scan-warnings {
+    margin-top: 12px;
+}
+
+/* Error notice */
+
+#livid-error {
+    margin-top: 12px;
+}

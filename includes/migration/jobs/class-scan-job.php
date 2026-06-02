@@ -1,0 +1,143 @@
+<?php
+
+namespace Livid\Migration\Jobs;
+
+defined( 'ABSPATH' ) || exit;
+
+use Livid\Migration\Scanner;
+
+final class Scan_Job {
+
+    private const BATCH_SIZE = 500;
+    private const HOOK       = 'livid_scan_batch';
+
+    /** @var Scanner */
+    private $scanner;
+
+    public function __construct( Scanner $scanner ) {
+        $this->scanner = $scanner;
+    }
+
+    public function register(): void {
+        add_action( self::HOOK, [ $this, 'handle' ], 10, 2 );
+    }
+
+    /**
+     * Schedule the first batch of a scan run.
+     */
+    public function schedule( string $run_id ): void {
+        update_option( "livid_run_{$run_id}_status", 'scanning' );
+        update_option( "livid_scan_{$run_id}", [] );
+        update_option( "livid_scan_{$run_id}_warnings", [] );
+
+        \as_enqueue_async_action(
+            self::HOOK,
+            [ 'run_id' => $run_id, 'offset' => 0 ],
+            "livid-migration-{$run_id}"
+        );
+    }
+
+    /**
+     * Process one batch of posts.
+     */
+    public function handle( string $run_id, int $offset ): void {
+        $status = get_option( "livid_run_{$run_id}_status" );
+        if ( $status === 'cancelled' ) {
+            return;
+        }
+
+        global $wpdb;
+
+        $public_types  = get_post_types( [ 'public' => true ] );
+        $exclude_types = [ 'revision', 'auto-draft', 'attachment', 'nav_menu_item' ];
+        $include_types = array_diff( $public_types, $exclude_types );
+
+        if ( empty( $include_types ) ) {
+            update_option( "livid_run_{$run_id}_status", 'awaiting_selection' );
+            return;
+        }
+
+        $placeholders = implode( ', ', array_fill( 0, count( $include_types ), '%s' ) );
+        // The IN(…) is repeated in each UNION branch, so $include_types appears twice
+        // alongside one LIKE pattern per branch (plus the meta_key constant).
+        $prepare_args = array_merge(
+            [ '%vimeo%' ],
+            array_values( $include_types ),
+            [ '_elementor_data', '%vimeo%' ],
+            array_values( $include_types ),
+            [ self::BATCH_SIZE, $offset ]
+        );
+
+        // Justified suppressions:
+        //  - DirectQuery / NoCaching: one-off scan over post_content / specific
+        //    meta keys for a specific run; wp_cache_get/set is not a useful fit.
+        //  - InterpolatedNotPrepared: {$placeholders} is "%s, %s, ..." built from
+        //    array_fill, so the IN() clause IS prepared — PHPCS just can't see it.
+        //  - ReplacementsWrongNumber: ...$prepare_args is a runtime spread; PHPCS
+        //    counts it as a single argument and can't reconcile with the SQL.
+        //  - $include_types is derived from get_post_types() minus a hardcoded
+        //    blocklist, so there's no user-controlled SQL surface here.
+        //
+        // We union two candidate sets: posts whose post_content matches %vimeo%,
+        // and posts that have an Elementor data blob containing 'vimeo'. The
+        // strategies themselves filter on their own get_source() so a post that
+        // only matches via meta still gets scanned correctly.
+        // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
+        $post_ids = $wpdb->get_col(
+            $wpdb->prepare(
+                "SELECT ID FROM (
+                    SELECT ID FROM {$wpdb->posts}
+                    WHERE post_content LIKE %s
+                      AND post_type IN ({$placeholders})
+                      AND post_status IN ('publish','future','draft','pending','private')
+                    UNION
+                    SELECT p.ID FROM {$wpdb->posts} p
+                    INNER JOIN {$wpdb->postmeta} pm ON pm.post_id = p.ID
+                    WHERE pm.meta_key = %s
+                      AND pm.meta_value LIKE %s
+                      AND p.post_type IN ({$placeholders})
+                      AND p.post_status IN ('publish','future','draft','pending','private')
+                ) AS candidates
+                ORDER BY ID
+                LIMIT %d OFFSET %d",
+                ...$prepare_args
+            )
+        );
+        // phpcs:enable
+
+        $batch_matches = [];
+        $warnings      = get_option( "livid_scan_{$run_id}_warnings", [] );
+
+        foreach ( $post_ids as $post_id ) {
+            $post_id = (int) $post_id;
+            $matches = $this->scanner->scan_post( $post_id );
+
+            foreach ( $matches as $match ) {
+                $batch_matches[] = $match->to_array();
+            }
+
+            $post_type = get_post_type( $post_id );
+            if ( $post_type && ! wp_revisions_enabled( get_post( $post_id ) ) ) {
+                $warnings[ $post_type ] = sprintf(
+                    'Revisions are disabled for post type "%s". Migration edits cannot be rolled back via revisions.',
+                    $post_type
+                );
+            }
+        }
+
+        $existing = get_option( "livid_scan_{$run_id}", [] );
+        $existing = array_merge( $existing, $batch_matches );
+        update_option( "livid_scan_{$run_id}", $existing, false );
+        update_option( "livid_scan_{$run_id}_warnings", $warnings, false );
+
+        if ( count( $post_ids ) === self::BATCH_SIZE ) {
+            \as_enqueue_async_action(
+                self::HOOK,
+                [ 'run_id' => $run_id, 'offset' => $offset + self::BATCH_SIZE ],
+                "livid-migration-{$run_id}"
+            );
+        } else {
+            update_option( "livid_run_{$run_id}_status", 'awaiting_selection' );
+        }
+    }
+}

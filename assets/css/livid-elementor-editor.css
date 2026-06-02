@@ -1,0 +1,17 @@
+/*
+ * Editor-only stylesheet that draws the Livid logo as the widget icon in
+ * the Elementor "Elements" panel and the widget breadcrumbs / edit header.
+ *
+ * Elementor renders the icon inside an <i class="{get_icon()}"> element, so
+ * we hang the SVG off ::before to overlay the font-icon space.
+ */
+i.livid-widget-icon::before {
+    content: "";
+    display: inline-block;
+    width: 28px;
+    height: 28px;
+    background-image: var(--livid-widget-icon-url);
+    background-size: contain;
+    background-position: center;
+    background-repeat: no-repeat;
+}

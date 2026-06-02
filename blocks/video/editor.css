@@ -1,0 +1,8 @@
+/*
+ * The first-click "select rather than play" behaviour is handled by a
+ * React-rendered overlay in index.js — that approach is keyed off
+ * props.isSelected directly, which is more reliable than a CSS pseudo
+ * inside ServerSideRender's output. This file is intentionally empty
+ * but kept around so block.json's editorStyle continues to resolve and
+ * future editor-only rules have a home.
+ */
