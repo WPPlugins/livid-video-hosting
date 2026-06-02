@@ -1,5 +1,11 @@
 # @livid/vimeo-migrator-wordpress
 
+## 1.0.13
+
+### Patch Changes
+
+- e654958: chore: tidy the wp.org listing metadata — drop the `Contributors` line from readme.txt (it linked to an unrelated `livid` account) and correct the manual-install path to `/wp-content/plugins/livid-video-hosting/` to match the shipped slug.
+
 ## 1.0.12
 
 ### Patch Changes

@@ -1,10 +1,9 @@
 === Livid - Video Hosting ===
-Contributors: livid
 Tags: video, embed, vimeo, livid, migration
 Requires at least: 6.5
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.0.12
+Stable tag: 1.0.13
 License: MIT
 License URI: https://opensource.org/licenses/MIT
 
@@ -42,7 +41,7 @@ Migration scans and rewrites `post_content` only. Post meta, widget content, the
 
 == Installation ==
 
-1. Upload the plugin files to `/wp-content/plugins/livid/`
+1. Upload the plugin files to `/wp-content/plugins/livid-video-hosting/`
 2. Activate the plugin through the 'Plugins' screen in WordPress
 3. Go to Settings > Livid to run a migration (optional)
 
@@ -75,6 +74,12 @@ This plugin registers Livid as an oEmbed provider in WordPress. When a Livid vid
 Both interactions are in line with Livid's [terms of service](https://support.livid.com/article/18-livid-terms-of-service) and [privacy policy](https://support.livid.com/article/17-livid-privacy-policy).
 
 == Changelog ==
+
+= 1.0.13 =
+* chore: tidy the wp.org listing metadata — drop the `Contributors` line from readme.txt (it linked to an unrelated `livid` account) and correct the manual-install path to `/wp-content/plugins/livid-video-hosting/` to match the shipped slug.
+
+= 1.0.12 =
+* Published to the WordPress.org plugin directory. The self-hosted download now installs to `wp-content/plugins/livid-video-hosting/` to match the wp.org slug, so a site can switch to the listing and keep updating in place.
 
 = 1.0.11 =
 * Fix: WordPress admin now displays the correct plugin version.
