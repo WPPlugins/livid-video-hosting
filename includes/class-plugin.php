@@ -67,6 +67,8 @@ final class Plugin {
                 $livid_client,
                 $selection_processor
             );
+
+            new Diagnostics( $this->scanner, $this->strategies );
         }
     }
 

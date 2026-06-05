@@ -10,6 +10,8 @@ return array(
     'Livid\\Admin' => $baseDir . '/includes/class-admin.php',
     'Livid\\Block' => $baseDir . '/includes/class-block.php',
     'Livid\\Config' => $baseDir . '/includes/class-config.php',
+    'Livid\\Diagnostics' => $baseDir . '/includes/class-diagnostics.php',
+    'Livid\\Diagnostics_Report' => $baseDir . '/includes/class-diagnostics-report.php',
     'Livid\\Elementor\\Bootstrap' => $baseDir . '/includes/elementor/class-bootstrap.php',
     'Livid\\Elementor\\Widget_Video' => $baseDir . '/includes/elementor/class-widget-video.php',
     'Livid\\Iframe_Renderer' => $baseDir . '/includes/class-iframe-renderer.php',

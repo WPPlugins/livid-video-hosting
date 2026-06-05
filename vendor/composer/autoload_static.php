@@ -11,6 +11,8 @@ class ComposerStaticInit7cb77b64f664b4e96d1589ce272d8c5d
         'Livid\\Admin' => __DIR__ . '/../..' . '/includes/class-admin.php',
         'Livid\\Block' => __DIR__ . '/../..' . '/includes/class-block.php',
         'Livid\\Config' => __DIR__ . '/../..' . '/includes/class-config.php',
+        'Livid\\Diagnostics' => __DIR__ . '/../..' . '/includes/class-diagnostics.php',
+        'Livid\\Diagnostics_Report' => __DIR__ . '/../..' . '/includes/class-diagnostics-report.php',
         'Livid\\Elementor\\Bootstrap' => __DIR__ . '/../..' . '/includes/elementor/class-bootstrap.php',
         'Livid\\Elementor\\Widget_Video' => __DIR__ . '/../..' . '/includes/elementor/class-widget-video.php',
         'Livid\\Iframe_Renderer' => __DIR__ . '/../..' . '/includes/class-iframe-renderer.php',

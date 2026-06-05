@@ -169,6 +169,29 @@ final class Admin {
                     <p id="livid-error-text"></p>
                 </div>
             </div>
+
+            <div class="livid-diagnostics-section">
+                <h2>Need help? Send us a diagnostics report</h2>
+                <p class="description">
+                    If some of your Vimeo videos aren&rsquo;t being found, click below to download a report
+                    that shows us where every Vimeo reference lives on your site (including page builders,
+                    widgets, custom fields, and other plugins&rsquo; data). Email the downloaded file to
+                    support and we&rsquo;ll take a look.
+                </p>
+                <p class="description">
+                    <strong>What&rsquo;s in it:</strong> your WordPress/PHP versions, the list of active
+                    plugins, and the names of database tables that mention &ldquo;vimeo&rdquo; &mdash; with
+                    short excerpts around each match, plus a few longer excerpts of the embed code itself so
+                    we can build the fix. It does <strong>not</strong> include full post content, passwords,
+                    or customer data, it only reads your database (no changes are made), and nothing is sent
+                    anywhere until you choose to email the file.
+                </p>
+                <p>
+                    <a class="button" href="<?php echo esc_url( Diagnostics::download_url() ); ?>">
+                        Download diagnostics report
+                    </a>
+                </p>
+            </div>
         </div>
         <?php
     }

@@ -1,5 +1,11 @@
 # @livid/vimeo-migrator-wordpress
 
+## 1.1.0
+
+### Minor Changes
+
+- f4c1fd3: Add a one-click diagnostics report (Settings → Livid) that scans the whole site for Vimeo references and downloads a JSON report you can send to support. It pinpoints where each video lives — including page builders, widgets, custom fields, and other plugins' data the migration doesn't reach — so we can track down videos the migration misses. The report is read-only, takes excerpts from live content only (never revisions, trash, or drafts), and excludes passwords and customer data.
+
 ## 1.0.13
 
 ### Patch Changes
