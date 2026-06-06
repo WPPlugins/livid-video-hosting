@@ -96,7 +96,7 @@ final class Diagnostics_Report {
 				'The names of database tables and columns that contain the text "vimeo", with a count of matching rows.',
 				'Short, single-line excerpts (~160 characters) of the text immediately around each "vimeo" match, so we can recognise the embed format.',
 				'For posts the migration would miss: the post ID, type, status, and which field the Vimeo reference is in.',
-				'A few longer excerpts (up to ~1,200 characters) of the embed code / field around each "vimeo" reference, so we can build the fix without asking you for more.',
+				'A few longer excerpts (up to ~3,200 characters for structured fields) of the embed code / field around each "vimeo" reference, so we can build the fix without asking you for more.',
 			],
 			'what_we_do_not_collect' => [
 				'No full post content, page content, or custom-field values — only the truncated excerpts described above.',
@@ -679,10 +679,16 @@ final class Diagnostics_Report {
 			$merged['shortcode_tags']  = array_values( array_unique( array_merge( $merged['shortcode_tags'], $fp['shortcode_tags'] ) ) );
 			$merged['vimeo_urls']      = array_values( array_unique( array_merge( $merged['vimeo_urls'], $fp['vimeo_urls'] ) ) );
 
+			// Structured values (JSON/serialized) need a wider window so the
+			// whole enclosing node — e.g. an Elementor widget with its
+			// video_type + every *_url field — lands in one excerpt rather than
+			// being clipped mid-object.
+			$window = ( $fp['is_json'] || $fp['is_serialized_php'] ) ? 1600 : 600;
+
 			$examples[] = [
 				'ref'          => $value['ref'],
 				'value_length' => strlen( $raw ),
-				'excerpt'      => self::snippet( $raw, 600 ),
+				'excerpt'      => self::snippet( $raw, $window ),
 			];
 		}
 
@@ -860,8 +866,13 @@ final class Diagnostics_Report {
 	 * noise — the real embed lives elsewhere.
 	 */
 	private static function is_noise_meta_key( string $key ): bool {
+		// oEmbed caches, Livid's own meta, and Elementor's derived stats/cache
+		// (_elementor_controls_usage, _elementor_element_cache) all mirror the
+		// real embed in _elementor_data — they regenerate and aren't a source.
 		return strncmp( $key, '_oembed_', 8 ) === 0
-			|| stripos( $key, 'livid' ) !== false;
+			|| stripos( $key, 'livid' ) !== false
+			|| $key === '_elementor_controls_usage'
+			|| $key === '_elementor_element_cache';
 	}
 
 	/** Transients and Livid's own options aren't authored content. */

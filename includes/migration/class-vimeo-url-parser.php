@@ -41,9 +41,31 @@ final class Vimeo_Url_Parser {
         $
     }xi';
 
+    /**
+     * Loose, UNANCHORED search for a Vimeo video ID anywhere inside a string.
+     *
+     * Unlike extract_id(), this does not require the whole string to be a clean
+     * URL — it finds the ID inside a pasted <iframe> embed, an attribute, or
+     * surrounding markup. This mirrors how Elementor's own Video widget greps
+     * the ID out of whatever you type into its URL field, which is why embeds
+     * stored as raw iframes still render there.
+     */
+    private const FIND_PATTERN = '{
+        (?:player\.)?vimeo\.com/      # vimeo host (player. optional)
+        (?:[^/\s"\'<>]+/)*?           # lazily skip path segments (video/, channels/…)
+        (\d+)                         # (1) the numeric video ID
+    }xi';
+
     public static function extract_id( string $url ): ?string {
         $url = trim( $url );
         if ( preg_match( self::PATTERN, $url, $m ) ) {
+            return $m[1];
+        }
+        return null;
+    }
+
+    public static function find_id_in_text( string $text ): ?string {
+        if ( preg_match( self::FIND_PATTERN, $text, $m ) ) {
             return $m[1];
         }
         return null;

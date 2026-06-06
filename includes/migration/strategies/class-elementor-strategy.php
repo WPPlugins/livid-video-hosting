@@ -30,6 +30,14 @@ final class Elementor_Strategy implements Strategy_Interface {
 
     private const UNIVERSAL_IFRAME_PARAMS = [ 'autoplay', 'loop', 'muted' ];
 
+    /**
+     * Elementor ships the Video widget with this Vimeo URL as the default
+     * placeholder. It sits, untouched, in the vimeo_url field of every widget
+     * actually showing YouTube/Dailymotion, so a bare match on it is not a real
+     * embed and must not be migrated.
+     */
+    private const ELEMENTOR_DEFAULT_VIMEO_ID = '235215203';
+
     public function get_type(): string {
         return 'elementor';
     }
@@ -163,20 +171,44 @@ final class Elementor_Strategy implements Strategy_Interface {
     // ---------------------------------------------------------------
 
     /**
+     * Detect a Vimeo video behind an Elementor Video widget.
+     *
+     * Real-world content stores it three ways, all handled here:
+     *   1. A full <iframe> embed pasted into the vimeo_url OR youtube_url field
+     *      (people paste Vimeo's embed code instead of the share URL; Elementor
+     *      greps the ID out of it and renders it, so we must too). An explicit
+     *      player.vimeo.com iframe is unambiguous regardless of video_type.
+     *   2. video_type=vimeo with a clean vimeo_url (the standard case).
+     *   3. The untouched default placeholder — ignored, so YouTube/Dailymotion
+     *      widgets carrying the stock vimeo_url aren't migrated by mistake.
+     *
      * @return array{vimeo_id:string}|null
      */
     private static function scan_video_widget( array $settings ): ?array {
         $video_type = (string) ( $settings['video_type'] ?? '' );
         $vimeo_url  = (string) ( $settings['vimeo_url'] ?? '' );
+        $youtube_url = (string) ( $settings['youtube_url'] ?? '' );
 
-        if ( $video_type !== 'vimeo' || $vimeo_url === '' ) {
-            return null;
+        // 1. An explicit Vimeo <iframe> in either URL field is authoritative.
+        foreach ( [ $vimeo_url, $youtube_url ] as $value ) {
+            if ( stripos( $value, '<iframe' ) === false ) {
+                continue;
+            }
+            $id = Vimeo_Url_Parser::find_id_in_text( $value );
+            if ( $id !== null ) {
+                return [ 'vimeo_id' => $id ];
+            }
         }
-        $vimeo_id = Vimeo_Url_Parser::extract_id( $vimeo_url );
-        if ( $vimeo_id === null ) {
-            return null;
+
+        // 2. A Vimeo-typed widget: read vimeo_url, skipping the stock default.
+        if ( $video_type === 'vimeo' && $vimeo_url !== '' ) {
+            $id = Vimeo_Url_Parser::find_id_in_text( $vimeo_url );
+            if ( $id !== null && $id !== self::ELEMENTOR_DEFAULT_VIMEO_ID ) {
+                return [ 'vimeo_id' => $id ];
+            }
         }
-        return [ 'vimeo_id' => $vimeo_id ];
+
+        return null;
     }
 
     /**
