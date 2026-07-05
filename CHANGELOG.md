@@ -1,5 +1,11 @@
 # @livid/vimeo-migrator-wordpress
 
+## 1.2.0
+
+### Minor Changes
+
+- 58d4169: Add WPBakery Page Builder support. A new "Livid Video" element and a general-purpose `[livid_video]` shortcode let you place Livid videos in WPBakery, and the migration now converts WPBakery Vimeo embeds — both `[vc_video]` links and Vimeo iframes inside `[vc_raw_html]`/`[vc_raw_js]` blocks. Livid oEmbed output is also hardened so embeds render correctly inside host wrappers such as WPBakery's responsive video box.
+
 ## 1.1.1
 
 ### Patch Changes

@@ -3,7 +3,7 @@ Tags: video, embed, vimeo, livid, migration
 Requires at least: 6.5
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.1.1
+Stable tag: 1.2.0
 License: MIT
 License URI: https://opensource.org/licenses/MIT
 
@@ -20,7 +20,8 @@ Livid is a video hosting platform. This plugin serves two purposes:
 = Key Features =
 
 * **Automatic embeds** — Paste any livid.com URL and it auto-embeds
-* **Complete scanning** — Finds Vimeo iframes, Gutenberg embed blocks, bare URLs, `[embed]` shortcodes, and `[vimeo]` shortcodes
+* **Page builder ready** — Native Livid Video elements for Elementor and WPBakery, plus a `[livid_video]` shortcode
+* **Complete scanning** — Finds Vimeo iframes, Gutenberg embed blocks, bare URLs, `[embed]` and `[vimeo]` shortcodes, Elementor widgets, and WPBakery elements
 * **Background processing** — Scan and migration run as Action Scheduler jobs so they won't time out on large sites
 * **Safe replacement** — Only replaces the specific videos you select through the Livid migration popup
 * **Revision tracking** — Each migrated post gets a revision tagged with the migration run ID
@@ -63,7 +64,7 @@ Each migrated post creates a WordPress revision tagged with the migration run ID
 
 = What embed formats are supported? =
 
-Gutenberg embed blocks, raw iframes, bare Vimeo URLs (auto-embeds), `[embed]` shortcodes, and `[vimeo]` shortcodes.
+Gutenberg embed blocks, raw iframes, bare Vimeo URLs (auto-embeds), `[embed]` and `[vimeo]` shortcodes, Elementor widgets, and WPBakery elements (both `[vc_video]` links and Vimeo iframes inside raw-HTML blocks).
 
 == External Services ==
 This plugin interacts with Livid in two ways:
@@ -74,6 +75,9 @@ This plugin registers Livid as an oEmbed provider in WordPress. When a Livid vid
 Both interactions are in line with Livid's [terms of service](https://support.livid.com/article/18-livid-terms-of-service) and [privacy policy](https://support.livid.com/article/17-livid-privacy-policy).
 
 == Changelog ==
+
+= 1.2.0 =
+* Add WPBakery Page Builder support. A new "Livid Video" element and a general-purpose `[livid_video]` shortcode let you place Livid videos in WPBakery, and the migration now converts WPBakery Vimeo embeds — both `[vc_video]` links and Vimeo iframes inside `[vc_raw_html]`/`[vc_raw_js]` blocks. Livid oEmbed output is also hardened so embeds render correctly inside host wrappers such as WPBakery's responsive video box.
 
 = 1.1.1 =
 * Detect Elementor Video widgets whose Vimeo embed was pasted as a full `<iframe>` into the URL field (the `vimeo_url` or `youtube_url` setting), and widgets where `video_type` isn't set to "vimeo". Previously these were skipped because we required a clean Vimeo URL — now we extract the ID from the embed like Elementor itself does. Elementor's stock placeholder video is ignored so YouTube/Dailymotion widgets aren't migrated by mistake. Also tightens the diagnostics report: Elementor's derived stats/cache meta are excluded from the results, and excerpts of structured fields are longer so the full widget is captured.

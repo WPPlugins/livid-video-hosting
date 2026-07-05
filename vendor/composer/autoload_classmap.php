@@ -33,8 +33,11 @@ return array(
     'Livid\\Migration\\Strategies\\Strategy_Interface' => $baseDir . '/includes/migration/strategies/interface-strategy.php',
     'Livid\\Migration\\Strategies\\Vimeo_Shortcode_Strategy' => $baseDir . '/includes/migration/strategies/class-vimeo-shortcode-strategy.php',
     'Livid\\Migration\\Strategies\\Wp_Embed_Shortcode_Strategy' => $baseDir . '/includes/migration/strategies/class-wp-embed-shortcode-strategy.php',
+    'Livid\\Migration\\Strategies\\Wpbakery_Strategy' => $baseDir . '/includes/migration/strategies/class-wpbakery-strategy.php',
     'Livid\\Migration\\Strategy_Registry' => $baseDir . '/includes/migration/class-strategy-registry.php',
     'Livid\\Migration\\Vimeo_Url_Parser' => $baseDir . '/includes/migration/class-vimeo-url-parser.php',
     'Livid\\OEmbed' => $baseDir . '/includes/class-oembed.php',
     'Livid\\Plugin' => $baseDir . '/includes/class-plugin.php',
+    'Livid\\WPBakery\\Bootstrap' => $baseDir . '/includes/wpbakery/class-bootstrap.php',
+    'Livid\\WPBakery\\Element_Video' => $baseDir . '/includes/wpbakery/class-element-video.php',
 );

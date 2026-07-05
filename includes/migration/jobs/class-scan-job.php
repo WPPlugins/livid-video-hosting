@@ -5,6 +5,7 @@ namespace Livid\Migration\Jobs;
 defined( 'ABSPATH' ) || exit;
 
 use Livid\Migration\Scanner;
+use Livid\Migration\Strategies\Wpbakery_Strategy;
 
 final class Scan_Job {
 
@@ -58,10 +59,25 @@ final class Scan_Job {
         }
 
         $placeholders = implode( ', ', array_fill( 0, count( $include_types ), '%s' ) );
-        // The IN(…) is repeated in each UNION branch, so $include_types appears twice
-        // alongside one LIKE pattern per branch (plus the meta_key constant).
-        $prepare_args = array_merge(
+
+        // The post_content branch matches the literal "vimeo" (plain URLs, [vc_video]
+        // links) plus the phase-aligned base64 markers, so WPBakery raw-HTML blocks —
+        // whose base64 payload never contains the literal "vimeo" — become candidates.
+        $content_like  = array_merge(
             [ '%vimeo%' ],
+            array_map(
+                static function ( $marker ) {
+                    return '%' . $marker . '%';
+                },
+                Wpbakery_Strategy::VIMEO_BASE64_MARKERS
+            )
+        );
+        $content_where = implode( ' OR ', array_fill( 0, count( $content_like ), 'post_content LIKE %s' ) );
+
+        // The IN(…) is repeated in each UNION branch, so $include_types appears twice
+        // alongside the LIKE patterns per branch (plus the meta_key constant).
+        $prepare_args = array_merge(
+            $content_like,
             array_values( $include_types ),
             [ '_elementor_data', '%vimeo%' ],
             array_values( $include_types ),
@@ -87,7 +103,7 @@ final class Scan_Job {
             $wpdb->prepare(
                 "SELECT ID FROM (
                     SELECT ID FROM {$wpdb->posts}
-                    WHERE post_content LIKE %s
+                    WHERE ( {$content_where} )
                       AND post_type IN ({$placeholders})
                       AND post_status IN ('publish','future','draft','pending','private')
                     UNION

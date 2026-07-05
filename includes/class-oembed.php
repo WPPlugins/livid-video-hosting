@@ -8,6 +8,7 @@ final class OEmbed {
 
     public function __construct() {
         $this->register_provider();
+        add_filter( 'embed_oembed_html', [ $this, 'make_livid_embed_portable' ], 10, 4 );
         add_filter( 'embed_oembed_html', [ $this, 'fix_livid_sandbox_attribute' ], 20, 4 );
         add_filter( 'http_request_host_is_external', [ $this, 'allow_livid_host' ], 10, 2 );
         add_filter( 'http_allowed_safe_ports', [ $this, 'allow_livid_port' ], 10, 2 );
@@ -64,6 +65,51 @@ final class OEmbed {
         'livid.com',
         'staging.livid.com',
     ];
+
+    /**
+     * Make Livid oEmbed markup portable across host wrappers.
+     *
+     * Livid's oEmbed returns a self-contained responsive embed: an outer
+     * <div style="padding:X%;position:relative"> holding an absolutely
+     * positioned, height:100% iframe. That renders correctly on its own (WP
+     * classic/Gutenberg), but WPBakery's vc_video wraps every embed in its own
+     * responsive box (.wpb_video_wrapper). The two nested wrappers collide and
+     * the inner one collapses to height 0, leaving a blank square.
+     *
+     * We strip Livid's wrapper and give the iframe height:100% with an
+     * aspect-ratio fallback. Inside a host wrapper that sets a definite height
+     * (WPBakery's vc_video box), height:100% fills it exactly like a plain
+     * YouTube/Vimeo iframe does. On its own — where the parent height is auto —
+     * the percentage height resolves to auto, so the aspect-ratio drives a
+     * responsive size instead.
+     *
+     * @param string $html    The oEmbed HTML.
+     * @param string $url     The original URL.
+     * @param array  $attr    Embed attributes.
+     * @param int    $post_id Post ID.
+     * @return string
+     */
+    public function make_livid_embed_portable( $html, $url, $attr, $post_id ) {
+        if ( ! $this->is_livid_content( $url, $html ) ) {
+            return $html;
+        }
+        if ( ! preg_match( '#<iframe\b[^>]*>\s*</iframe>#i', $html, $m ) ) {
+            return $html;
+        }
+
+        $processor = new \WP_HTML_Tag_Processor( $m[0] );
+        if ( ! $processor->next_tag( 'iframe' ) ) {
+            return $html;
+        }
+
+        $width  = (int) $processor->get_attribute( 'width' );
+        $height = (int) $processor->get_attribute( 'height' );
+        $aspect = ( $width > 0 && $height > 0 ) ? "{$width}/{$height}" : '16/9';
+
+        $processor->set_attribute( 'style', "display:block;width:100%;height:100%;aspect-ratio:{$aspect};border:0;" );
+
+        return $processor->get_updated_html();
+    }
 
     /**
      * Ensure Livid oEmbed iframes include allow-same-origin in their sandbox attribute.

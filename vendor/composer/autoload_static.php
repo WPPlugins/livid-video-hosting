@@ -34,10 +34,13 @@ class ComposerStaticInit7cb77b64f664b4e96d1589ce272d8c5d
         'Livid\\Migration\\Strategies\\Strategy_Interface' => __DIR__ . '/../..' . '/includes/migration/strategies/interface-strategy.php',
         'Livid\\Migration\\Strategies\\Vimeo_Shortcode_Strategy' => __DIR__ . '/../..' . '/includes/migration/strategies/class-vimeo-shortcode-strategy.php',
         'Livid\\Migration\\Strategies\\Wp_Embed_Shortcode_Strategy' => __DIR__ . '/../..' . '/includes/migration/strategies/class-wp-embed-shortcode-strategy.php',
+        'Livid\\Migration\\Strategies\\Wpbakery_Strategy' => __DIR__ . '/../..' . '/includes/migration/strategies/class-wpbakery-strategy.php',
         'Livid\\Migration\\Strategy_Registry' => __DIR__ . '/../..' . '/includes/migration/class-strategy-registry.php',
         'Livid\\Migration\\Vimeo_Url_Parser' => __DIR__ . '/../..' . '/includes/migration/class-vimeo-url-parser.php',
         'Livid\\OEmbed' => __DIR__ . '/../..' . '/includes/class-oembed.php',
         'Livid\\Plugin' => __DIR__ . '/../..' . '/includes/class-plugin.php',
+        'Livid\\WPBakery\\Bootstrap' => __DIR__ . '/../..' . '/includes/wpbakery/class-bootstrap.php',
+        'Livid\\WPBakery\\Element_Video' => __DIR__ . '/../..' . '/includes/wpbakery/class-element-video.php',
     );
 
     public static function getInitializer(ClassLoader $loader)

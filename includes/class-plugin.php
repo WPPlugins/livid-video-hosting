@@ -18,6 +18,7 @@ use Livid\Migration\Strategies\Bare_Url_Strategy;
 use Livid\Migration\Strategies\Wp_Embed_Shortcode_Strategy;
 use Livid\Migration\Strategies\Vimeo_Shortcode_Strategy;
 use Livid\Migration\Strategies\Elementor_Strategy;
+use Livid\Migration\Strategies\Wpbakery_Strategy;
 
 final class Plugin {
 
@@ -50,6 +51,7 @@ final class Plugin {
         new OEmbed();
         new Block();
         new \Livid\Elementor\Bootstrap();
+        new \Livid\WPBakery\Bootstrap();
 
         if ( is_admin() ) {
             $manifest_builder    = new Manifest_Builder();
@@ -96,6 +98,7 @@ final class Plugin {
         $this->strategies->register( new Wp_Embed_Shortcode_Strategy() );
         $this->strategies->register( new Vimeo_Shortcode_Strategy() );
         $this->strategies->register( new Elementor_Strategy() );
+        $this->strategies->register( new Wpbakery_Strategy() );
 
         do_action( 'livid_register_migration_strategies', $this->strategies );
     }
