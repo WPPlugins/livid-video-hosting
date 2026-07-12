@@ -37,6 +37,26 @@ final class Scanner {
     }
 
     /**
+     * Meta keys any registered strategy reads via a meta-based source.
+     * The scan job includes these in its candidate-post query so builder
+     * pages with empty post_content still get scanned.
+     *
+     * @return string[]
+     */
+    public function meta_source_keys(): array {
+        $keys = [];
+        foreach ( $this->strategies->all() as $strategy ) {
+            $source = $strategy->get_source();
+            foreach ( [ 'meta:', 'meta_serialized:' ] as $prefix ) {
+                if ( strpos( $source, $prefix ) === 0 ) {
+                    $keys[] = substr( $source, strlen( $prefix ) );
+                }
+            }
+        }
+        return array_values( array_unique( $keys ) );
+    }
+
+    /**
      * Read the source content for a given strategy source descriptor.
      */
     public static function read_source( \WP_Post $post, string $source ): string {

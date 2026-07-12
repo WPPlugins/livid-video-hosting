@@ -1,5 +1,11 @@
 # @livid/vimeo-migrator-wordpress
 
+## 1.4.1
+
+### Patch Changes
+
+- 979cb3f: Fix the scan job's candidate-post query to include Bricks pages: it only looked at post_content and Elementor meta, so Bricks pages with empty post_content were never scanned. Meta keys are now derived from the registered strategies.
+
 ## 1.4.0
 
 ### Minor Changes

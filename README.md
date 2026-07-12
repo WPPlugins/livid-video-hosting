@@ -8,8 +8,10 @@ WordPress plugin that registers Livid as an oEmbed provider and migrates existin
 
 - **Livid oEmbed** — Paste any `livid.com/watch/…`, `livid.com/video/…`, or `livid.com/embed/…` URL into the editor and it auto-embeds, just like YouTube or Vimeo.
 - **Gutenberg block** — A first-class **Livid Video** block in the embed category.
-- **Elementor widget** — A first-class **Livid Video** widget for sites built with Elementor.
-- **Vimeo Migration** — Scan post content *and* Elementor data for Vimeo embeds, select which to migrate via the Livid platform, and rewrite them in-place as background jobs.
+- **Elementor widget** — A first-class **Livid Video** widget, plus Livid URL support in the background Video Link control.
+- **WPBakery element** — A **Livid Video** element and a general-purpose `[livid_video]` shortcode.
+- **Bricks element** — A **Livid Video** element registered from the plugin (no child theme needed), plus Livid URL support in Bricks' background video and lightbox video controls.
+- **Vimeo Migration** — Scan post content *and* page-builder data (Elementor, WPBakery, Bricks) for Vimeo embeds, select which to migrate via the Livid platform, and rewrite them in-place as background jobs.
 
 ## Installation
 
@@ -19,12 +21,13 @@ Upload to `wp-content/plugins/livid/` and activate. Livid embeds work immediatel
 
 ### Scope
 
-The scanner searches across all public post types (posts, pages, CPTs) in `publish`, `draft`, `future`, `pending`, and `private` statuses. For each candidate post it reads two sources:
+The scanner searches across all public post types (posts, pages, CPTs) in `publish`, `draft`, `future`, `pending`, and `private` statuses. For each candidate post it reads three sources:
 
-- `wp_posts.post_content` — for the classic editor / Gutenberg formats.
+- `wp_posts.post_content` — for the classic editor / Gutenberg formats (including WPBakery shortcodes).
 - `wp_postmeta._elementor_data` — for pages built with Elementor.
+- `wp_postmeta._bricks_page_content_2` — for pages built with Bricks.
 
-It does **not** scan options, widgets (sidebars), or arbitrary post meta beyond Elementor's data blob.
+It does **not** scan options, widgets (sidebars), or arbitrary post meta beyond the builders' data blobs.
 
 ### Embed Formats
 
@@ -38,6 +41,8 @@ Each embed format has a dedicated strategy class that knows how to find and rewr
 | **`[embed]` shortcode** | `[embed]https://vimeo.com/123[/embed]` | `Wp_Embed_Shortcode_Strategy` |
 | **`[vimeo]` shortcode** | `[vimeo 123]` or `[vimeo url="..."]` | `Vimeo_Shortcode_Strategy` |
 | **Elementor widgets** | Video / HTML / Text Editor widgets containing Vimeo | `Elementor_Strategy` |
+| **WPBakery elements** | `[vc_video]` links and Vimeo iframes in `[vc_raw_html]`/`[vc_raw_js]` blocks | `Wpbakery_Strategy` |
+| **Bricks elements** | Video elements and Vimeo iframes in rich-text elements | `Bricks_Strategy` |
 
 ### Flow
 
@@ -48,7 +53,7 @@ Each embed format has a dedicated strategy class that knows how to find and rewr
 └────────────┘     └──────────────────┘     └────────────────┘
 ```
 
-1. **Scan** — Admin clicks "Start Scan". An Action Scheduler job queries posts whose `post_content LIKE '%vimeo%'` *or* whose `_elementor_data` post meta contains `vimeo`, in batches of 500. Each post is run through every strategy's `scan()` method — each strategy declares the source it reads via `get_source()` (`post_content` or `meta:<key>`). Results are stored in `wp_options`.
+1. **Scan** — Admin clicks "Start Scan". An Action Scheduler job queries posts whose `post_content LIKE '%vimeo%'` *or* whose builder meta (`_elementor_data`, `_bricks_page_content_2`) contains `vimeo`, in batches of 500. Each post is run through every strategy's `scan()` method — each strategy declares the source it reads via `get_source()` (`post_content`, `meta:<key>`, or `meta_serialized:<key>` for array meta). Results are stored in `wp_options`.
 
 2. **Select** — The plugin builds a signed manifest of all found embeds and opens the Livid migration popup. The user picks which videos to migrate and (optionally) provides Livid video IDs. Livid confirms the selection and returns a single-use pickup token. The plugin makes a server-to-server call to retrieve the final mapping.
 
@@ -60,6 +65,8 @@ Each embed format has a dedicated strategy class that knows how to find and rewr
 - **Iframes** are rewritten using `WP_HTML_Tag_Processor` for surgical `src` attribute replacement. Vimeo query parameters (`autoplay`, `loop`, `muted`, etc.) are carried over to the Livid player URL.
 - **Bare URLs** and **shortcodes** use targeted string replacement with offset-based locators.
 - **Elementor widgets** are rewritten by parsing `_elementor_data`, walking the element tree, and mutating the target widget by its stable `id`. Video widgets are converted to the first-class `livid-video` widget (settings re-mapped); HTML and Text Editor widgets keep their type but get their iframe `src` swapped. Elementor's per-post CSS cache is invalidated after the write.
+- **WPBakery** `[vc_video]` shortcodes are converted to `[livid_video]`; Vimeo iframes inside `[vc_raw_html]`/`[vc_raw_js]` blocks are swapped within the base64-encoded payload.
+- **Bricks elements** are rewritten by walking the serialized element list in `_bricks_page_content_2` and mutating the target element by its stable `id`. Video elements are converted to the first-class `livid-video` element (settings re-mapped, underscore-prefixed style settings preserved); rich-text elements keep their type but get their iframe `src` swapped. Signature-verified code elements are deliberately skipped.
 
 ### Cancellation & Resume
 
@@ -97,7 +104,7 @@ Your strategy must implement `Livid\Migration\Strategies\Strategy_Interface`:
 ```php
 interface Strategy_Interface {
     public function get_type(): string;
-    public function get_source(): string; // 'post_content' or 'meta:<key>'
+    public function get_source(): string; // 'post_content', 'meta:<key>', or 'meta_serialized:<key>'
     public function scan( int $post_id, string $content ): array;
     public function rewrite( string $content, Embed_Match $match, Rewrite_Context $context ): string;
 }
@@ -113,10 +120,16 @@ includes/
   class-config.php                 # Environment configuration
   class-oembed.php                 # oEmbed provider registration + sandbox fix
   class-block.php                  # Gutenberg block registration + render
-  class-iframe-renderer.php        # Shared iframe HTML builder (block + Elementor widget)
+  class-iframe-renderer.php        # Shared iframe HTML builder (block + builder elements)
   elementor/
     class-bootstrap.php            # Hooks into elementor/widgets/register
     class-widget-video.php         # First-class Livid Video widget
+  wpbakery/
+    class-bootstrap.php            # vc_map + [livid_video] shortcode registration
+    class-element-video.php        # First-class Livid Video element
+  bricks/
+    class-bootstrap.php            # Element registration, frontend script, builder i18n
+    class-element-video.php        # First-class Livid Video element
   migration/
     class-scanner.php              # Runs all strategies against a post
     class-migrator.php             # Executes a single rewrite + wp_update_post
@@ -140,8 +153,12 @@ includes/
       class-wp-embed-shortcode-strategy.php
       class-vimeo-shortcode-strategy.php
       class-elementor-strategy.php
+      class-wpbakery-strategy.php
+      class-bricks-strategy.php
 assets/
   js/livid-admin.js                # Admin UI: scan, popup coordinator, progress
+  js/livid-elementor-background.js # Livid URLs in Elementor background videos
+  js/livid-bricks-frontend.js      # Livid URLs in Bricks background/lightbox videos
   css/livid-admin.css              # Admin styles
 tests/
   bootstrap.php                    # Loads real WP core from roots/wordpress-no-content

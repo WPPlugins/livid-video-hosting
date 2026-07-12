@@ -74,12 +74,22 @@ final class Scan_Job {
         );
         $content_where = implode( ' OR ', array_fill( 0, count( $content_like ), 'post_content LIKE %s' ) );
 
+        // Meta keys read by meta-based strategies (Elementor JSON, Bricks
+        // serialized elements): posts matching '%vimeo%' in those blobs are
+        // candidates even when their post_content is empty.
+        $meta_keys = $this->scanner->meta_source_keys();
+        if ( empty( $meta_keys ) ) {
+            $meta_keys = [ '' ]; // IN ('') matches nothing when no strategy reads meta.
+        }
+        $meta_placeholders = implode( ', ', array_fill( 0, count( $meta_keys ), '%s' ) );
+
         // The IN(…) is repeated in each UNION branch, so $include_types appears twice
-        // alongside the LIKE patterns per branch (plus the meta_key constant).
+        // alongside the LIKE patterns per branch (plus the meta keys).
         $prepare_args = array_merge(
             $content_like,
             array_values( $include_types ),
-            [ '_elementor_data', '%vimeo%' ],
+            $meta_keys,
+            [ '%vimeo%' ],
             array_values( $include_types ),
             [ self::BATCH_SIZE, $offset ]
         );
@@ -95,9 +105,9 @@ final class Scan_Job {
         //    blocklist, so there's no user-controlled SQL surface here.
         //
         // We union two candidate sets: posts whose post_content matches %vimeo%,
-        // and posts that have an Elementor data blob containing 'vimeo'. The
-        // strategies themselves filter on their own get_source() so a post that
-        // only matches via meta still gets scanned correctly.
+        // and posts whose builder meta blob (Elementor, Bricks, …) contains
+        // 'vimeo'. The strategies themselves filter on their own get_source()
+        // so a post that only matches via meta still gets scanned correctly.
         // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
         $post_ids = $wpdb->get_col(
             $wpdb->prepare(
@@ -109,7 +119,7 @@ final class Scan_Job {
                     UNION
                     SELECT p.ID FROM {$wpdb->posts} p
                     INNER JOIN {$wpdb->postmeta} pm ON pm.post_id = p.ID
-                    WHERE pm.meta_key = %s
+                    WHERE pm.meta_key IN ({$meta_placeholders})
                       AND pm.meta_value LIKE %s
                       AND p.post_type IN ({$placeholders})
                       AND p.post_status IN ('publish','future','draft','pending','private')

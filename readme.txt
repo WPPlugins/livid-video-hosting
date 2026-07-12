@@ -3,7 +3,7 @@ Tags: video, embed, vimeo, livid, migration
 Requires at least: 6.5
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.4.0
+Stable tag: 1.4.1
 License: MIT
 License URI: https://opensource.org/licenses/MIT
 
@@ -20,8 +20,8 @@ Livid is a video hosting platform. This plugin serves two purposes:
 = Key Features =
 
 * **Automatic embeds** — Paste any livid.com URL and it auto-embeds
-* **Page builder ready** — Native Livid Video elements for Elementor and WPBakery, plus a `[livid_video]` shortcode
-* **Complete scanning** — Finds Vimeo iframes, Gutenberg embed blocks, bare URLs, `[embed]` and `[vimeo]` shortcodes, Elementor widgets, and WPBakery elements
+* **Page builder ready** — Native Livid Video elements for Elementor, WPBakery, and Bricks, plus a `[livid_video]` shortcode
+* **Complete scanning** — Finds Vimeo iframes, Gutenberg embed blocks, bare URLs, `[embed]` and `[vimeo]` shortcodes, Elementor widgets, WPBakery elements, and Bricks elements
 * **Background processing** — Scan and migration run as Action Scheduler jobs so they won't time out on large sites
 * **Safe replacement** — Only replaces the specific videos you select through the Livid migration popup
 * **Revision tracking** — Each migrated post gets a revision tagged with the migration run ID
@@ -38,7 +38,7 @@ The plugin registers Livid as an oEmbed provider, which is active immediately up
 
 = Scope =
 
-Migration scans and rewrites `post_content` only. Post meta, widget content, theme settings, and page builder data stored outside `post_content` are not modified.
+Migration scans and rewrites `post_content` plus the page builder data for Elementor (`_elementor_data`) and Bricks (`_bricks_page_content_2`). Options, widget content, theme settings, and other post meta are not modified.
 
 == Installation ==
 
@@ -64,7 +64,7 @@ Each migrated post creates a WordPress revision tagged with the migration run ID
 
 = What embed formats are supported? =
 
-Gutenberg embed blocks, raw iframes, bare Vimeo URLs (auto-embeds), `[embed]` and `[vimeo]` shortcodes, Elementor widgets, and WPBakery elements (both `[vc_video]` links and Vimeo iframes inside raw-HTML blocks).
+Gutenberg embed blocks, raw iframes, bare Vimeo URLs (auto-embeds), `[embed]` and `[vimeo]` shortcodes, Elementor widgets, WPBakery elements (both `[vc_video]` links and Vimeo iframes inside raw-HTML blocks), and Bricks elements (Video elements and Vimeo iframes inside rich-text elements).
 
 == External Services ==
 This plugin interacts with Livid in two ways:
@@ -75,6 +75,9 @@ This plugin registers Livid as an oEmbed provider in WordPress. When a Livid vid
 Both interactions are in line with Livid's [terms of service](https://support.livid.com/article/18-livid-terms-of-service) and [privacy policy](https://support.livid.com/article/17-livid-privacy-policy).
 
 == Changelog ==
+
+= 1.4.1 =
+* Fix the scan job's candidate-post query to include Bricks pages: it only looked at post_content and Elementor meta, so Bricks pages with empty post_content were never scanned. Meta keys are now derived from the registered strategies.
 
 = 1.4.0 =
 * Bricks Builder support: a first-class Livid Video element (registered from the plugin — no child theme needed), Livid URLs work in the background Video URL control (chromeless background videos) and in the link control's lightbox video option, and the migration scanner finds and converts Vimeo embeds inside Bricks pages (Video elements and iframes in rich-text elements).
