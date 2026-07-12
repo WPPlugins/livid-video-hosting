@@ -48,6 +48,11 @@ final class Scanner {
             $value    = get_post_meta( $post->ID, $meta_key, true );
             return is_string( $value ) ? $value : '';
         }
+        if ( strpos( $source, 'meta_serialized:' ) === 0 ) {
+            $meta_key = substr( $source, 16 );
+            $value    = get_post_meta( $post->ID, $meta_key, true );
+            return is_array( $value ) ? serialize( $value ) : ''; // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_serialize
+        }
         return '';
     }
 }

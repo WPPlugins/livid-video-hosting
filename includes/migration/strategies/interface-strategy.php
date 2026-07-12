@@ -21,6 +21,9 @@ interface Strategy_Interface {
      *   default for all built-in strategies).
      * 'meta:<key>'   — the strategy operates on the given post meta value
      *   (e.g. 'meta:_elementor_data' for Elementor's JSON tree).
+     * 'meta_serialized:<key>' — the meta value is an array; the pipeline
+     *   passes it through PHP serialize()/unserialize() so the strategy
+     *   still sees a string (e.g. Bricks' element list).
      *
      * Scanner and Migrator use this to fetch the right source and route
      * the writeback to the right place.

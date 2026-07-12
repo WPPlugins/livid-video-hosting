@@ -118,6 +118,21 @@ final class Migrator {
             return true;
         }
 
+        if ( strpos( $source, 'meta_serialized:' ) === 0 ) {
+            $meta_key = substr( $source, 16 );
+            $value    = @unserialize( $new_content, [ 'allowed_classes' => false ] ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_unserialize
+            if ( ! is_array( $value ) ) {
+                self::log( "[$run_id] FAIL: rewritten content for {$meta_key} does not unserialize to an array (post {$post->ID})" );
+                return false;
+            }
+            $updated = update_post_meta( $post->ID, $meta_key, wp_slash( $value ) );
+            if ( $updated === false ) {
+                self::log( "[$run_id] FAIL: update_post_meta returned false for {$meta_key} on post {$post->ID}" );
+                return false;
+            }
+            return true;
+        }
+
         self::log( "[$run_id] FAIL: Unknown source '{$source}'" );
         return false;
     }

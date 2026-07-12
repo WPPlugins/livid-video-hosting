@@ -1,5 +1,11 @@
 # @livid/vimeo-migrator-wordpress
 
+## 1.4.0
+
+### Minor Changes
+
+- f21a4dd: Bricks Builder support: a first-class Livid Video element (registered from the plugin — no child theme needed), Livid URLs work in the background Video URL control (chromeless background videos) and in the link control's lightbox video option, and the migration scanner finds and converts Vimeo embeds inside Bricks pages (Video elements and iframes in rich-text elements).
+
 ## 1.3.0
 
 ### Minor Changes
