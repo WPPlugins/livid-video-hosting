@@ -1,5 +1,11 @@
 # @livid/vimeo-migrator-wordpress
 
+## 1.3.0
+
+### Minor Changes
+
+- d68b833: Livid URLs pasted into Elementor's background Video Link field now play as chromeless background videos on sections, columns, and containers. Note: previously pasted (non-functional) Livid background URLs will start playing after this update.
+
 ## 1.2.0
 
 ### Minor Changes
