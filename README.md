@@ -11,6 +11,7 @@ WordPress plugin that registers Livid as an oEmbed provider and migrates existin
 - **Elementor widget** — A first-class **Livid Video** widget, plus Livid URL support in the background Video Link control.
 - **WPBakery element** — A **Livid Video** element and a general-purpose `[livid_video]` shortcode.
 - **Bricks element** — A **Livid Video** element registered from the plugin (no child theme needed), plus Livid URL support in Bricks' background video and lightbox video controls.
+- **Slider Revolution** — Livid as a video type in Slider Revolution 7 video layers and slide backgrounds, with full playback control (autoplay, loop, start/end, volume, mute, next-slide-on-end) driven over the embed's Player.js API.
 - **Vimeo Migration** — Scan post content *and* page-builder data (Elementor, WPBakery, Bricks) for Vimeo embeds, select which to migrate via the Livid platform, and rewrite them in-place as background jobs.
 
 ## Installation

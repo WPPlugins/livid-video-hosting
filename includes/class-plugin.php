@@ -54,6 +54,7 @@ final class Plugin {
         new \Livid\Elementor\Bootstrap();
         new \Livid\WPBakery\Bootstrap();
         new \Livid\Bricks\Bootstrap();
+        new \Livid\RevSlider\Bootstrap();
 
         if ( is_admin() ) {
             $manifest_builder    = new Manifest_Builder();

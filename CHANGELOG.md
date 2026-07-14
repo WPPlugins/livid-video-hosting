@@ -1,5 +1,11 @@
 # @livid/vimeo-migrator-wordpress
 
+## 1.5.0
+
+### Minor Changes
+
+- 2c2bffe: Slider Revolution support: add Livid as a video type in Slider Revolution 7. A "Livid" tab in the video-layer settings and a "Livid" entry in the Add-layer menu let you place Livid videos in layers and slide backgrounds, rendered as chromeless embeds. Layers are driven over the embed's Player.js API, so Slider Revolution's playback options work — autoplay, loop, start/end trim, volume, mute, next-slide-when-ends, pause-module-timer, stop-other-media, and cover-fit slide backgrounds.
+
 ## 1.4.1
 
 ### Patch Changes

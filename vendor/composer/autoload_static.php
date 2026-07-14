@@ -42,6 +42,7 @@ class ComposerStaticInit7cb77b64f664b4e96d1589ce272d8c5d
         'Livid\\Migration\\Vimeo_Url_Parser' => __DIR__ . '/../..' . '/includes/migration/class-vimeo-url-parser.php',
         'Livid\\OEmbed' => __DIR__ . '/../..' . '/includes/class-oembed.php',
         'Livid\\Plugin' => __DIR__ . '/../..' . '/includes/class-plugin.php',
+        'Livid\\RevSlider\\Bootstrap' => __DIR__ . '/../..' . '/includes/revslider/class-bootstrap.php',
         'Livid\\WPBakery\\Bootstrap' => __DIR__ . '/../..' . '/includes/wpbakery/class-bootstrap.php',
         'Livid\\WPBakery\\Element_Video' => __DIR__ . '/../..' . '/includes/wpbakery/class-element-video.php',
     );

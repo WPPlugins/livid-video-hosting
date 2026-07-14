@@ -41,6 +41,7 @@ return array(
     'Livid\\Migration\\Vimeo_Url_Parser' => $baseDir . '/includes/migration/class-vimeo-url-parser.php',
     'Livid\\OEmbed' => $baseDir . '/includes/class-oembed.php',
     'Livid\\Plugin' => $baseDir . '/includes/class-plugin.php',
+    'Livid\\RevSlider\\Bootstrap' => $baseDir . '/includes/revslider/class-bootstrap.php',
     'Livid\\WPBakery\\Bootstrap' => $baseDir . '/includes/wpbakery/class-bootstrap.php',
     'Livid\\WPBakery\\Element_Video' => $baseDir . '/includes/wpbakery/class-element-video.php',
 );

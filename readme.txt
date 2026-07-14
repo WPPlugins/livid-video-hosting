@@ -3,7 +3,7 @@ Tags: video, embed, vimeo, livid, migration
 Requires at least: 6.5
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.4.1
+Stable tag: 1.5.0
 License: MIT
 License URI: https://opensource.org/licenses/MIT
 
@@ -20,7 +20,7 @@ Livid is a video hosting platform. This plugin serves two purposes:
 = Key Features =
 
 * **Automatic embeds** — Paste any livid.com URL and it auto-embeds
-* **Page builder ready** — Native Livid Video elements for Elementor, WPBakery, and Bricks, plus a `[livid_video]` shortcode
+* **Page builder ready** — Native Livid Video elements for Elementor, WPBakery, and Bricks, a Livid video type in Slider Revolution, plus a `[livid_video]` shortcode
 * **Complete scanning** — Finds Vimeo iframes, Gutenberg embed blocks, bare URLs, `[embed]` and `[vimeo]` shortcodes, Elementor widgets, WPBakery elements, and Bricks elements
 * **Background processing** — Scan and migration run as Action Scheduler jobs so they won't time out on large sites
 * **Safe replacement** — Only replaces the specific videos you select through the Livid migration popup
@@ -75,6 +75,9 @@ This plugin registers Livid as an oEmbed provider in WordPress. When a Livid vid
 Both interactions are in line with Livid's [terms of service](https://support.livid.com/article/18-livid-terms-of-service) and [privacy policy](https://support.livid.com/article/17-livid-privacy-policy).
 
 == Changelog ==
+
+= 1.5.0 =
+* Slider Revolution support: add Livid as a video type in Slider Revolution 7. A "Livid" tab in the video-layer settings and a "Livid" entry in the Add-layer menu let you place Livid videos in layers and slide backgrounds, rendered as chromeless embeds. Layers are driven over the embed's Player.js API, so Slider Revolution's playback options work — autoplay, loop, start/end trim, volume, mute, next-slide-when-ends, pause-module-timer, stop-other-media, and cover-fit slide backgrounds.
 
 = 1.4.1 =
 * Fix the scan job's candidate-post query to include Bricks pages: it only looked at post_content and Elementor meta, so Bricks pages with empty post_content were never scanned. Meta keys are now derived from the registered strategies.
