@@ -1,5 +1,11 @@
 # @livid/vimeo-migrator-wordpress
 
+## 1.6.0
+
+### Minor Changes
+
+- 6de7e97: WPBakery background video: Livid URLs pasted into a row, section, or column's native "Video background" control now play as chromeless, cover-fit background videos. WPBakery gates its background markup on YouTube URLs server-side (and its own script removes any background container it doesn't recognise), so the plugin emits its own Livid-owned container into the rendered wrapper and a frontend handler fills it with a cover-fit embed — WPBakery's script never touches it. The control is relabelled "YouTube/Livid link" with matching help text.
+
 ## 1.5.0
 
 ### Minor Changes
