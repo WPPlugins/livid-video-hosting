@@ -1,5 +1,11 @@
 # @livid/vimeo-migrator-wordpress
 
+## 1.6.1
+
+### Patch Changes
+
+- 299ac2f: Fix Livid video blocks silently rendering nothing when added without a URL. The block editor now commits the URL to the block attribute directly (on every keystroke and on blur) instead of only on the "Embed" button, so a pasted URL can no longer be lost by publishing without confirming. Empty-URL blocks now show an editor-only notice on the front end instead of rendering nothing, and the diagnostics report gains a `livid_blocks` section that counts placed Livid blocks split by whether each has a URL set — flagging blocks that were added but never given a video.
+
 ## 1.6.0
 
 ### Minor Changes

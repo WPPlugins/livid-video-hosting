@@ -31,16 +31,23 @@
             var attributes    = props.attributes;
             var setAttributes = props.setAttributes;
             var blockProps    = useBlockProps();
-            var stateInput    = useState( attributes.url || '' );
-            var input         = stateInput[0];
-            var setInput      = stateInput[1];
 
-            function submit( e ) {
+            // `editing` controls whether the entry form or the preview shows.
+            // The URL itself is committed to the attribute on every keystroke,
+            // so there is never any uncommitted state to lose if the user
+            // navigates away before pressing "Embed".
+            var editingState = useState( ! attributes.url );
+            var editing      = editingState[0];
+            var setEditing   = editingState[1];
+
+            function done( e ) {
                 if ( e && e.preventDefault ) { e.preventDefault(); }
-                setAttributes( { url: input.trim() } );
+                var trimmed = ( attributes.url || '' ).trim();
+                if ( trimmed !== attributes.url ) { setAttributes( { url: trimmed } ); }
+                if ( trimmed !== '' ) { setEditing( false ); }
             }
 
-            if ( ! attributes.url ) {
+            if ( editing ) {
                 return el(
                     'div',
                     blockProps,
@@ -54,13 +61,14 @@
                         el(
                             'form',
                             {
-                                onSubmit: submit,
+                                onSubmit: done,
                                 style: { display: 'flex', gap: '8px', width: '100%' }
                             },
                             el( 'input', {
                                 type: 'url',
-                                value: input,
-                                onChange: function ( ev ) { setInput( ev.target.value ); },
+                                value: attributes.url || '',
+                                onChange: function ( ev ) { setAttributes( { url: ev.target.value } ); },
+                                onBlur: done,
                                 placeholder: 'https://livid.com/watch/...',
                                 className: 'components-placeholder__input',
                                 style: { flex: 1 }
@@ -89,10 +97,7 @@
                         el( ToolbarButton, {
                             icon: 'edit',
                             label: __( 'Replace URL', 'livid' ),
-                            onClick: function () {
-                                setInput( attributes.url );
-                                setAttributes( { url: '' } );
-                            }
+                            onClick: function () { setEditing( true ); }
                         } )
                     )
                 ),

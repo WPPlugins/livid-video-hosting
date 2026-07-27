@@ -70,7 +70,7 @@ final class Diagnostics_Report {
 		return [
 			'_about'              => self::about(),
 			'meta'                => [
-				'report_version'   => 1,
+				'report_version'   => 2,
 				'generated_at_gmt' => gmdate( 'c' ),
 				'plugin_version'   => defined( 'LIVID_VERSION' ) ? LIVID_VERSION : 'unknown',
 				'needle'           => self::NEEDLE,
@@ -80,6 +80,7 @@ final class Diagnostics_Report {
 			'database_sweep'      => $sweep,
 			'wp_content_breakdown' => $breakdown,
 			'migration_gap'       => $this->migration_gap(),
+			'livid_blocks'        => $this->livid_blocks(),
 			'strategy_inputs'     => $this->strategy_inputs( $sweep, $breakdown ),
 		];
 	}
@@ -97,6 +98,7 @@ final class Diagnostics_Report {
 				'Short, single-line excerpts (~160 characters) of the text immediately around each "vimeo" match, so we can recognise the embed format.',
 				'For posts the migration would miss: the post ID, type, status, and which field the Vimeo reference is in.',
 				'A few longer excerpts (up to ~3,200 characters for structured fields) of the embed code / field around each "vimeo" reference, so we can build the fix without asking you for more.',
+				'A count of Livid video blocks already placed on the site, split by whether each block has a video URL set — so we can spot blocks that were added but never given a URL (which render nothing).',
 			],
 			'what_we_do_not_collect' => [
 				'No full post content, page content, or custom-field values — only the truncated excerpts described above.',
@@ -584,6 +586,111 @@ final class Diagnostics_Report {
 			}
 		}
 		return $out;
+	}
+
+	// ── Livid block health: blocks placed, but is a URL actually set? ────────
+
+	/**
+	 * Report the Livid Gutenberg blocks already placed across the site, split by
+	 * whether each has a video URL set.
+	 *
+	 * A block with an empty `url` renders nothing on the front end (the editor
+	 * placeholder never reaches visitors), so "block added but no video shows" is
+	 * almost always an empty-URL block. The Vimeo sweep can't see this — an
+	 * empty-URL block contains no "vimeo" and no URL to match — so it gets its own
+	 * section. Blocks may be nested inside page-builder containers (Stackable
+	 * columns, Group blocks, …), so the scan recurses into innerBlocks.
+	 */
+	private function livid_blocks(): array {
+		$like = '%' . $this->wpdb->esc_like( 'wp:livid/video' ) . '%';
+
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$rows = $this->wpdb->get_results(
+			$this->wpdb->prepare(
+				"SELECT ID, post_type, post_status, post_content
+				 FROM {$this->wpdb->posts}
+				 WHERE post_content LIKE %s
+				   AND post_status NOT IN ( 'auto-draft', 'trash', 'inherit' )
+				 ORDER BY ID
+				 LIMIT %d",
+				$like,
+				self::GAP_POST_LIMIT
+			),
+			ARRAY_A
+		);
+		// phpcs:enable
+
+		if ( ! function_exists( 'parse_blocks' ) ) {
+			return [
+				'supported' => false,
+				'note'      => 'parse_blocks() is unavailable on this WordPress version; Livid block health could not be assessed.',
+			];
+		}
+
+		$total          = 0;
+		$with_url       = 0;
+		$empty_url      = 0;
+		$empty_by_type  = [];
+		$empty_samples  = [];
+
+		foreach ( (array) $rows as $row ) {
+			$blocks = self::collect_blocks_by_name( parse_blocks( (string) $row['post_content'] ), 'livid/video' );
+			foreach ( $blocks as $block ) {
+				++$total;
+				$url = isset( $block['attrs']['url'] ) ? trim( (string) $block['attrs']['url'] ) : '';
+				if ( $url === '' ) {
+					++$empty_url;
+					$type                   = (string) $row['post_type'];
+					$empty_by_type[ $type ] = ( $empty_by_type[ $type ] ?? 0 ) + 1;
+					if ( count( $empty_samples ) < self::GAP_SAMPLE_LIMIT ) {
+						$empty_samples[] = [
+							'post_id'     => (int) $row['ID'],
+							'post_type'   => $type,
+							'post_status' => (string) $row['post_status'],
+							'edit_link'   => (string) get_edit_post_link( (int) $row['ID'], 'raw' ),
+						];
+					}
+				} else {
+					++$with_url;
+				}
+			}
+		}
+
+		arsort( $empty_by_type );
+
+		return [
+			'supported'                => true,
+			'posts_scanned'            => count( (array) $rows ),
+			'blocks_found'             => $total,
+			'blocks_with_url'          => $with_url,
+			'blocks_without_url'       => $empty_url,
+			'blocks_without_url_by_type' => $empty_by_type,
+			'empty_url_samples'        => $empty_samples,
+			'note'                     => 'blocks_without_url are Livid video blocks that were placed but never given a URL — they render nothing on the front end. Open each edit_link, paste the Livid video URL into the block, and update the post.',
+		];
+	}
+
+	/**
+	 * Recursively collect every block with the given name, descending into
+	 * innerBlocks so blocks nested inside containers are found.
+	 *
+	 * @param array<int,array<string,mixed>> $blocks Parsed blocks from parse_blocks().
+	 * @return array<int,array<string,mixed>>
+	 */
+	private static function collect_blocks_by_name( array $blocks, string $name ): array {
+		$found = [];
+		foreach ( $blocks as $block ) {
+			if ( ! is_array( $block ) ) {
+				continue;
+			}
+			if ( ( $block['blockName'] ?? '' ) === $name ) {
+				$found[] = $block;
+			}
+			if ( ! empty( $block['innerBlocks'] ) && is_array( $block['innerBlocks'] ) ) {
+				$found = array_merge( $found, self::collect_blocks_by_name( $block['innerBlocks'], $name ) );
+			}
+		}
+		return $found;
 	}
 
 	// ── Strategy inputs: enough to author a fix in one pass ──────────────────

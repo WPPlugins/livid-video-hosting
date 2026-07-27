@@ -33,6 +33,13 @@ final class Block {
         $url = isset( $attributes['url'] ) ? trim( (string) $attributes['url'] ) : '';
 
         if ( $url === '' ) {
+            if ( current_user_can( 'edit_posts' ) ) {
+                return sprintf(
+                    '<div %1$s><p>%2$s</p></div>',
+                    get_block_wrapper_attributes(),
+                    esc_html__( 'This Livid video block has no URL set — edit the block and paste a Livid video URL. (This notice is only shown to logged-in editors.)', 'livid' )
+                );
+            }
             return '';
         }
 
