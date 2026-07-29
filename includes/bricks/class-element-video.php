@@ -16,16 +16,16 @@ use Livid\Iframe_Renderer;
 class Element_Video extends \Bricks\Element {
 
     /**
-     * Mapping from a ratio key (used in the control) to its CSS padding-top %.
+     * Mapping from a ratio key (used in the control) to its CSS aspect-ratio.
      * Keys and values mirror the Elementor widget's aspect_ratio control.
      */
     private const ASPECT_RATIOS = [
-        '169' => '56.25%',
-        '219' => '42.857%',
-        '43'  => '75%',
-        '32'  => '66.667%',
-        '11'  => '100%',
-        '916' => '177.78%',
+        '169' => '16 / 9',
+        '219' => '21 / 9',
+        '43'  => '4 / 3',
+        '32'  => '3 / 2',
+        '11'  => '1 / 1',
+        '916' => '9 / 16',
     ];
 
     public $category = 'general';
@@ -159,7 +159,7 @@ class Element_Video extends \Bricks\Element {
         }
 
         $ratio_key = (string) ( $settings['aspectRatio'] ?? '169' );
-        $ratio_pct = self::ASPECT_RATIOS[ $ratio_key ] ?? self::ASPECT_RATIOS['169'];
+        $ratio     = self::ASPECT_RATIOS[ $ratio_key ] ?? self::ASPECT_RATIOS['169'];
 
         // Iframe_Renderer::render() does its own escaping on url + title; the
         // <figure> it returns becomes the element root, carrying _root attributes.
@@ -167,7 +167,7 @@ class Element_Video extends \Bricks\Element {
             $video_id,
             $attrs,
             $this->render_attributes( '_root' ),
-            '--livid-aspect: ' . $ratio_pct . ';'
+            '--livid-aspect-ratio: ' . $ratio . ';'
         );
     }
 }

@@ -1,5 +1,15 @@
 # @livid/vimeo-migrator-wordpress
 
+## 1.6.2
+
+### Patch Changes
+
+- 09804c1: fix: Livid video embeds no longer collapse to 0×0 inside flex containers such as Stackable columns.
+
+  - Render the embed with `aspect-ratio` instead of the `padding-top` percentage hack, which needs a resolved width the wrapper doesn't have in a flex context. The Elementor/WPBakery/Bricks ratio injectors now emit an `--livid-aspect-ratio` custom property (a ratio like `16 / 9`) in place of the old `--livid-aspect` percentage; the rename also keeps stale full-page-cached HTML from being misread as an invalid `aspect-ratio` value during cache purge.
+  - Fix the block editor preview collapsing to zero width inside a flex column (Gutenberg's `display:block` wrapper doesn't stretch where its siblings do), so the block is visible while editing.
+  - Stamp `block.json`'s version on release so the block's CSS/JS cache-busts and returning visitors actually receive the updated assets.
+
 ## 1.6.1
 
 ### Patch Changes

@@ -5,7 +5,7 @@
 .wp-block-livid-video .livid-video-embed {
     position: relative;
     width: 100%;
-    padding-top: var(--livid-aspect, 56.25%);
+    aspect-ratio: var(--livid-aspect-ratio, 16 / 9);
 }
 
 .wp-block-livid-video .livid-video-embed iframe {

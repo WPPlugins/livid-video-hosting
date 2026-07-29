@@ -30,7 +30,7 @@ final class Iframe_Renderer {
      * @param array  $attributes        Boolean flags (autoplay, muted, …) and optional startAt.
      * @param string $wrapper_attribute Pre-rendered HTML attributes for the wrapping <figure>.
      * @param string $inner_style       Optional CSS to inline on the .livid-video-embed div.
-     *                                  Used (e.g.) to set --livid-aspect for non-16:9 ratios.
+     *                                  Used (e.g.) to set --livid-aspect-ratio for non-16:9 ratios.
      */
     public static function render( string $video_id, array $attributes, string $wrapper_attribute = '', string $inner_style = '' ): string {
         $embed_url  = self::build_embed_url( $video_id, $attributes );

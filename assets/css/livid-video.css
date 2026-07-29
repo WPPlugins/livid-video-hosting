@@ -1,7 +1,7 @@
 .livid-video-embed {
     position: relative;
     width: 100%;
-    padding-top: var(--livid-aspect, 56.25%);
+    aspect-ratio: var(--livid-aspect-ratio, 16 / 9);
 }
 
 .livid-video-embed iframe {

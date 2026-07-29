@@ -17,16 +17,16 @@ use Livid\Migration\Strategies\Elementor_Strategy;
 final class Widget_Video extends \Elementor\Widget_Base {
 
     /**
-     * Mapping from a ratio key (used in the control) to its CSS padding-top %.
+     * Mapping from a ratio key (used in the control) to its CSS aspect-ratio.
      * Values mirror Elementor's own Video widget aspect_ratio control.
      */
     private const ASPECT_RATIOS = [
-        '169' => '56.25%',
-        '219' => '42.857%',
-        '43'  => '75%',
-        '32'  => '66.667%',
-        '11'  => '100%',
-        '916' => '177.78%',
+        '169' => '16 / 9',
+        '219' => '21 / 9',
+        '43'  => '4 / 3',
+        '32'  => '3 / 2',
+        '11'  => '1 / 1',
+        '916' => '9 / 16',
     ];
 
     public function get_name(): string {
@@ -172,8 +172,8 @@ final class Widget_Video extends \Elementor\Widget_Base {
         }
 
         $ratio_key   = (string) ( $settings['aspect_ratio'] ?? '169' );
-        $ratio_pct   = self::ASPECT_RATIOS[ $ratio_key ] ?? self::ASPECT_RATIOS['169'];
-        $inner_style = '--livid-aspect: ' . $ratio_pct . ';';
+        $ratio       = self::ASPECT_RATIOS[ $ratio_key ] ?? self::ASPECT_RATIOS['169'];
+        $inner_style = '--livid-aspect-ratio: ' . $ratio . ';';
 
         // Iframe_Renderer::render() does its own escaping on url + title and
         // returns a complete <figure>; safe to emit unescaped here.

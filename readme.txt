@@ -3,7 +3,7 @@ Tags: video, embed, vimeo, livid, migration
 Requires at least: 6.5
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.6.1
+Stable tag: 1.6.2
 License: MIT
 License URI: https://opensource.org/licenses/MIT
 
@@ -75,6 +75,9 @@ This plugin registers Livid as an oEmbed provider in WordPress. When a Livid vid
 Both interactions are in line with Livid's [terms of service](https://support.livid.com/article/18-livid-terms-of-service) and [privacy policy](https://support.livid.com/article/17-livid-privacy-policy).
 
 == Changelog ==
+
+= 1.6.2 =
+* fix: Livid video embeds no longer collapse to 0×0 inside flex containers such as Stackable columns. - Render the embed with `aspect-ratio` instead of the `padding-top` percentage hack, which needs a resolved width the wrapper doesn't have in a flex context. The Elementor/WPBakery/Bricks ratio injectors now emit an `--livid-aspect-ratio` custom property (a ratio like `16 / 9`) in place of the old `--livid-aspect` percentage; the rename also keeps stale full-page-cached HTML from being misread as an invalid `aspect-ratio` value during cache purge. - Fix the block editor preview collapsing to zero width inside a flex column (Gutenberg's `display:block` wrapper doesn't stretch where its siblings do), so the block is visible while editing. - Stamp `block.json`'s version on release so the block's CSS/JS cache-busts and returning visitors actually receive the updated assets.
 
 = 1.6.1 =
 * Fix Livid video blocks silently rendering nothing when added without a URL. The block editor now commits the URL to the block attribute directly (on every keystroke and on blur) instead of only on the "Embed" button, so a pasted URL can no longer be lost by publishing without confirming. Empty-URL blocks now show an editor-only notice on the front end instead of rendering nothing, and the diagnostics report gains a `livid_blocks` section that counts placed Livid blocks split by whether each has a URL set — flagging blocks that were added but never given a video.

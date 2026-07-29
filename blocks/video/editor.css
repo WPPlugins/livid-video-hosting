@@ -2,7 +2,16 @@
  * The first-click "select rather than play" behaviour is handled by a
  * React-rendered overlay in index.js — that approach is keyed off
  * props.isSelected directly, which is more reliable than a CSS pseudo
- * inside ServerSideRender's output. This file is intentionally empty
- * but kept around so block.json's editorStyle continues to resolve and
- * future editor-only rules have a home.
+ * inside ServerSideRender's output.
  */
+
+/*
+ * The preview is an aspect-ratio box with no intrinsic width (the iframe is
+ * absolutely positioned). Gutenberg's block wrapper is display:block, so
+ * inside a flex-column container that stretches its other children (e.g. a
+ * Stackable column) our wrapper collapses to width 0 and the preview vanishes.
+ * Force it to fill so the aspect-ratio box can resolve a width.
+ */
+.wp-block-livid-video.block-editor-block-list__block {
+    width: 100%;
+}

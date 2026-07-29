@@ -19,16 +19,16 @@ final class Element_Video {
     public const SHORTCODE = 'livid_video';
 
     /**
-     * Ratio key → CSS padding-top %, matching the Elementor widget so a
+     * Ratio key → CSS aspect-ratio, matching the Elementor widget so a
      * hand-placed element and a migrated one render identically.
      */
     private const ASPECT_RATIOS = [
-        '169' => '56.25%',
-        '219' => '42.857%',
-        '43'  => '75%',
-        '32'  => '66.667%',
-        '11'  => '100%',
-        '916' => '177.78%',
+        '169' => '16 / 9',
+        '219' => '21 / 9',
+        '43'  => '4 / 3',
+        '32'  => '3 / 2',
+        '11'  => '1 / 1',
+        '916' => '9 / 16',
     ];
 
     /**
@@ -151,7 +151,7 @@ final class Element_Video {
         }
 
         $ratio_key   = self::normalise_ratio( (string) $atts['aspect_ratio'] );
-        $inner_style = '--livid-aspect: ' . self::ASPECT_RATIOS[ $ratio_key ] . ';';
+        $inner_style = '--livid-aspect-ratio: ' . self::ASPECT_RATIOS[ $ratio_key ] . ';';
 
         self::enqueue_style();
 
