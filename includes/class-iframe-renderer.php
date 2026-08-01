@@ -70,6 +70,59 @@ final class Iframe_Renderer {
     }
 
     /**
+     * Resolve a video's aspect ratio (e.g. "9 / 16") from Livid's oEmbed
+     * endpoint, so a non-16:9 video isn't letterboxed into the default box.
+     *
+     * The result is cached per video: dimensions never change, so a hit is
+     * served for a month and a miss (unreachable endpoint, unknown video) is
+     * remembered briefly to avoid blocking every render on the same failure.
+     * Returns null when the ratio can't be determined; callers should then
+     * fall back to the CSS default.
+     */
+    public static function aspect_ratio( string $video_id ): ?string {
+        $cache_key = 'livid_ar_' . md5( Config::env() . '|' . $video_id );
+
+        $cached = get_transient( $cache_key );
+        if ( $cached !== false ) {
+            return $cached === '' ? null : $cached;
+        }
+
+        $ratio = self::fetch_aspect_ratio( $video_id );
+
+        set_transient( $cache_key, $ratio ?? '', $ratio ? MONTH_IN_SECONDS : HOUR_IN_SECONDS );
+
+        return $ratio;
+    }
+
+    private static function fetch_aspect_ratio( string $video_id ): ?string {
+        $endpoint = add_query_arg(
+            [
+                'url'    => Config::web_url() . '/embed/' . rawurlencode( $video_id ),
+                'format' => 'json',
+            ],
+            Config::server_web_url() . '/oembed'
+        );
+
+        $response = wp_safe_remote_get( $endpoint, [ 'timeout' => 4 ] );
+        if ( is_wp_error( $response ) || wp_remote_retrieve_response_code( $response ) !== 200 ) {
+            return null;
+        }
+
+        $data = json_decode( wp_remote_retrieve_body( $response ), true );
+        if ( ! is_array( $data ) ) {
+            return null;
+        }
+
+        $width  = isset( $data['width'] ) ? (int) $data['width'] : 0;
+        $height = isset( $data['height'] ) ? (int) $data['height'] : 0;
+        if ( $width <= 0 || $height <= 0 ) {
+            return null;
+        }
+
+        return $width . ' / ' . $height;
+    }
+
+    /**
      * Extract a Livid video ID from a URL.
      *
      * Accepts /watch/{id}, /video/{id}, /embed/{id} or a bare ID.

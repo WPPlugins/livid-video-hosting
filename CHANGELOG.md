@@ -1,5 +1,13 @@
 # @livid/vimeo-migrator-wordpress
 
+## 1.6.4
+
+### Patch Changes
+
+- 1526098: feat: the Gutenberg video block now sizes itself to the video's real aspect ratio.
+
+  The block had no ratio control and always fell back to 16:9, so a portrait or square Livid video was letterboxed. It now reads the true dimensions from Livid's oEmbed endpoint at render time and sets `--livid-aspect-ratio` accordingly, cached per video (a month on success, briefly on failure) so it doesn't refetch on every render. When the endpoint is unreachable it falls back to 16:9 as before. The Elementor/WPBakery/Bricks widgets keep their manual ratio picker.
+
 ## 1.6.3
 
 ### Patch Changes

@@ -3,7 +3,7 @@ Tags: video, embed, vimeo, livid, migration
 Requires at least: 6.5
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.6.3
+Stable tag: 1.6.4
 License: MIT
 License URI: https://opensource.org/licenses/MIT
 
@@ -75,6 +75,9 @@ This plugin registers Livid as an oEmbed provider in WordPress. When a Livid vid
 Both interactions are in line with Livid's [terms of service](https://support.livid.com/article/18-livid-terms-of-service) and [privacy policy](https://support.livid.com/article/17-livid-privacy-policy).
 
 == Changelog ==
+
+= 1.6.4 =
+* feat: the Gutenberg video block now sizes itself to the video's real aspect ratio. The block had no ratio control and always fell back to 16:9, so a portrait or square Livid video was letterboxed. It now reads the true dimensions from Livid's oEmbed endpoint at render time and sets `--livid-aspect-ratio` accordingly, cached per video (a month on success, briefly on failure) so it doesn't refetch on every render. When the endpoint is unreachable it falls back to 16:9 as before. The Elementor/WPBakery/Bricks widgets keep their manual ratio picker.
 
 = 1.6.3 =
 * fix: harden Livid embeds against 0×0 collapse in more flex layouts. The absolutely-positioned iframe gave the embed zero intrinsic width, so any flex ancestor that centres (rather than stretches) its children, or that sizes to its content — e.g. a centred Stackable column, or a column whose only block is the video — still collapsed the embed to nothing (1.6.2 only covered the stretch case). Put the iframe in-flow with `aspect-ratio` on the iframe itself: a replaced element keeps a non-zero intrinsic width, so it can't be collapsed to 0, and it fills to full width wherever the container allows. The block/preview wrapper also gets `align-self: stretch` so it fills centred flex columns instead of shrinking to content.

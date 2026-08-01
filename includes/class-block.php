@@ -52,6 +52,9 @@ final class Block {
             );
         }
 
-        return Iframe_Renderer::render( $video_id, $attributes, get_block_wrapper_attributes() );
+        $ratio       = Iframe_Renderer::aspect_ratio( $video_id );
+        $inner_style = $ratio !== null ? '--livid-aspect-ratio: ' . $ratio . ';' : '';
+
+        return Iframe_Renderer::render( $video_id, $attributes, get_block_wrapper_attributes(), $inner_style );
     }
 }
