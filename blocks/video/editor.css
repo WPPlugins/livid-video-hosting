@@ -6,12 +6,12 @@
  */
 
 /*
- * The preview is an aspect-ratio box with no intrinsic width (the iframe is
- * absolutely positioned). Gutenberg's block wrapper is display:block, so
- * inside a flex-column container that stretches its other children (e.g. a
- * Stackable column) our wrapper collapses to width 0 and the preview vanishes.
- * Force it to fill so the aspect-ratio box can resolve a width.
+ * Gutenberg wraps the preview in a display:block block wrapper. Inside a flex
+ * column that aligns rather than stretches its children (e.g. a Stackable
+ * column), that wrapper collapses to width 0 and the preview vanishes. Stretch
+ * it to fill; width:100% is a fallback for wrappers that aren't flex items.
  */
 .wp-block-livid-video.block-editor-block-list__block {
+    align-self: stretch;
     width: 100%;
 }

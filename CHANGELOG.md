@@ -1,5 +1,13 @@
 # @livid/vimeo-migrator-wordpress
 
+## 1.6.3
+
+### Patch Changes
+
+- 6f54dc3: fix: harden Livid embeds against 0×0 collapse in more flex layouts.
+
+  The absolutely-positioned iframe gave the embed zero intrinsic width, so any flex ancestor that centres (rather than stretches) its children, or that sizes to its content — e.g. a centred Stackable column, or a column whose only block is the video — still collapsed the embed to nothing (1.6.2 only covered the stretch case). Put the iframe in-flow with `aspect-ratio` on the iframe itself: a replaced element keeps a non-zero intrinsic width, so it can't be collapsed to 0, and it fills to full width wherever the container allows. The block/preview wrapper also gets `align-self: stretch` so it fills centred flex columns instead of shrinking to content.
+
 ## 1.6.2
 
 ### Patch Changes
