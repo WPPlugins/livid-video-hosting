@@ -1,36 +1,34 @@
 # @livid/vimeo-migrator-wordpress
 
+## 1.6.5
+
+### Patch Changes
+
+- 3196849: The Elementor, WPBakery, and Bricks video widgets now default to matching each video's real aspect ratio automatically. The fixed ratio options (16:9, 4:3, 9:16, and the rest) are still available when you want to set one explicitly.
+
 ## 1.6.4
 
 ### Patch Changes
 
-- 1526098: feat: the Gutenberg video block now sizes itself to the video's real aspect ratio.
-
-  The block had no ratio control and always fell back to 16:9, so a portrait or square Livid video was letterboxed. It now reads the true dimensions from Livid's oEmbed endpoint at render time and sets `--livid-aspect-ratio` accordingly, cached per video (a month on success, briefly on failure) so it doesn't refetch on every render. When the endpoint is unreachable it falls back to 16:9 as before. The Elementor/WPBakery/Bricks widgets keep their manual ratio picker.
+- 1526098: Video blocks now display at each video's true aspect ratio automatically, so portrait, square, and widescreen videos are all sized correctly.
 
 ## 1.6.3
 
 ### Patch Changes
 
-- 6f54dc3: fix: harden Livid embeds against 0×0 collapse in more flex layouts.
-
-  The absolutely-positioned iframe gave the embed zero intrinsic width, so any flex ancestor that centres (rather than stretches) its children, or that sizes to its content — e.g. a centred Stackable column, or a column whose only block is the video — still collapsed the embed to nothing (1.6.2 only covered the stretch case). Put the iframe in-flow with `aspect-ratio` on the iframe itself: a replaced element keeps a non-zero intrinsic width, so it can't be collapsed to 0, and it fills to full width wherever the container allows. The block/preview wrapper also gets `align-self: stretch` so it fills centred flex columns instead of shrinking to content.
+- 6f54dc3: Improved video display in centered and auto-width columns, so embeds are always sized correctly.
 
 ## 1.6.2
 
 ### Patch Changes
 
-- 09804c1: fix: Livid video embeds no longer collapse to 0×0 inside flex containers such as Stackable columns.
-
-  - Render the embed with `aspect-ratio` instead of the `padding-top` percentage hack, which needs a resolved width the wrapper doesn't have in a flex context. The Elementor/WPBakery/Bricks ratio injectors now emit an `--livid-aspect-ratio` custom property (a ratio like `16 / 9`) in place of the old `--livid-aspect` percentage; the rename also keeps stale full-page-cached HTML from being misread as an invalid `aspect-ratio` value during cache purge.
-  - Fix the block editor preview collapsing to zero width inside a flex column (Gutenberg's `display:block` wrapper doesn't stretch where its siblings do), so the block is visible while editing.
-  - Stamp `block.json`'s version on release so the block's CSS/JS cache-busts and returning visitors actually receive the updated assets.
+- 09804c1: Improved compatibility with page builders and block themes (including Stackable), so videos display reliably inside columns and flexible layouts, in the editor and on the front end.
 
 ## 1.6.1
 
 ### Patch Changes
 
-- 299ac2f: Fix Livid video blocks silently rendering nothing when added without a URL. The block editor now commits the URL to the block attribute directly (on every keystroke and on blur) instead of only on the "Embed" button, so a pasted URL can no longer be lost by publishing without confirming. Empty-URL blocks now show an editor-only notice on the front end instead of rendering nothing, and the diagnostics report gains a `livid_blocks` section that counts placed Livid blocks split by whether each has a URL set — flagging blocks that were added but never given a video.
+- 299ac2f: More reliable video blocks: the video URL is saved as you type, and a block added without a URL now shows a helpful notice in the editor.
 
 ## 1.6.0
 

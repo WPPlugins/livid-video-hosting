@@ -88,15 +88,16 @@ class Element_Video extends \Bricks\Element {
             'label'       => esc_html__( 'Aspect Ratio', 'livid' ),
             'type'        => 'select',
             'options'     => [
-                '169' => '16:9',
-                '219' => '21:9',
-                '43'  => '4:3',
-                '32'  => '3:2',
-                '11'  => '1:1',
-                '916' => '9:16',
+                'auto' => esc_html__( 'Auto (from video)', 'livid' ),
+                '169'  => '16:9',
+                '219'  => '21:9',
+                '43'   => '4:3',
+                '32'   => '3:2',
+                '11'   => '1:1',
+                '916'  => '9:16',
             ],
             'inline'      => true,
-            'placeholder' => '16:9',
+            'default'     => 'auto',
         ];
 
         foreach ( self::switcher_controls() as $name => $label ) {
@@ -158,8 +159,11 @@ class Element_Video extends \Bricks\Element {
             $attrs['startAt'] = (float) $settings['start'];
         }
 
-        $ratio_key = (string) ( $settings['aspectRatio'] ?? '169' );
-        $ratio     = self::ASPECT_RATIOS[ $ratio_key ] ?? self::ASPECT_RATIOS['169'];
+        $ratio_key = (string) ( $settings['aspectRatio'] ?? 'auto' );
+        $ratio     = $ratio_key === 'auto'
+            ? Iframe_Renderer::aspect_ratio( $video_id )
+            : ( self::ASPECT_RATIOS[ $ratio_key ] ?? self::ASPECT_RATIOS['169'] );
+        $inner_style = $ratio !== null ? '--livid-aspect-ratio: ' . $ratio . ';' : '';
 
         // Iframe_Renderer::render() does its own escaping on url + title; the
         // <figure> it returns becomes the element root, carrying _root attributes.
@@ -167,7 +171,7 @@ class Element_Video extends \Bricks\Element {
             $video_id,
             $attrs,
             $this->render_attributes( '_root' ),
-            '--livid-aspect-ratio: ' . $ratio . ';'
+            $inner_style
         );
     }
 }

@@ -72,8 +72,9 @@ final class Element_Video {
                 'type'       => 'dropdown',
                 'heading'    => esc_html__( 'Aspect Ratio', 'livid' ),
                 'param_name' => 'aspect_ratio',
-                'std'        => '169',
+                'std'        => 'auto',
                 'value'      => [
+                    esc_html__( 'Auto (from video)', 'livid' ) => 'auto',
                     '16:9' => '169',
                     '21:9' => '219',
                     '4:3'  => '43',
@@ -116,7 +117,7 @@ final class Element_Video {
             [
                 'url'          => '',
                 'start'        => '',
-                'aspect_ratio' => '169',
+                'aspect_ratio' => 'auto',
                 'autoplay'     => '',
                 'muted'        => '',
                 'loop'         => '',
@@ -150,8 +151,11 @@ final class Element_Video {
             $flags['startAt'] = (float) $atts['start'];
         }
 
-        $ratio_key   = self::normalise_ratio( (string) $atts['aspect_ratio'] );
-        $inner_style = '--livid-aspect-ratio: ' . self::ASPECT_RATIOS[ $ratio_key ] . ';';
+        $ratio_raw   = (string) $atts['aspect_ratio'];
+        $ratio       = $ratio_raw === 'auto'
+            ? Iframe_Renderer::aspect_ratio( $video_id )
+            : self::ASPECT_RATIOS[ self::normalise_ratio( $ratio_raw ) ];
+        $inner_style = $ratio !== null ? '--livid-aspect-ratio: ' . $ratio . ';' : '';
 
         self::enqueue_style();
 

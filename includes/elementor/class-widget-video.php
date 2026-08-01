@@ -87,14 +87,15 @@ final class Widget_Video extends \Elementor\Widget_Base {
                 'label'   => esc_html__( 'Aspect Ratio', 'livid' ),
                 'type'    => \Elementor\Controls_Manager::SELECT,
                 'options' => [
-                    '169' => '16:9',
-                    '219' => '21:9',
-                    '43'  => '4:3',
-                    '32'  => '3:2',
-                    '11'  => '1:1',
-                    '916' => '9:16',
+                    'auto' => esc_html__( 'Auto (from video)', 'livid' ),
+                    '169'  => '16:9',
+                    '219'  => '21:9',
+                    '43'   => '4:3',
+                    '32'   => '3:2',
+                    '11'   => '1:1',
+                    '916'  => '9:16',
                 ],
-                'default' => '169',
+                'default' => 'auto',
             ]
         );
 
@@ -171,9 +172,11 @@ final class Widget_Video extends \Elementor\Widget_Base {
             $attrs['startAt'] = (float) $settings['start'];
         }
 
-        $ratio_key   = (string) ( $settings['aspect_ratio'] ?? '169' );
-        $ratio       = self::ASPECT_RATIOS[ $ratio_key ] ?? self::ASPECT_RATIOS['169'];
-        $inner_style = '--livid-aspect-ratio: ' . $ratio . ';';
+        $ratio_key   = (string) ( $settings['aspect_ratio'] ?? 'auto' );
+        $ratio       = $ratio_key === 'auto'
+            ? Iframe_Renderer::aspect_ratio( $video_id )
+            : ( self::ASPECT_RATIOS[ $ratio_key ] ?? self::ASPECT_RATIOS['169'] );
+        $inner_style = $ratio !== null ? '--livid-aspect-ratio: ' . $ratio . ';' : '';
 
         // Iframe_Renderer::render() does its own escaping on url + title and
         // returns a complete <figure>; safe to emit unescaped here.
