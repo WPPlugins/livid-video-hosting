@@ -47,7 +47,13 @@ final class Livid_Client {
 
         $body = json_decode( wp_remote_retrieve_body( $response ), true );
 
-        if ( ! is_array( $body ) || ! isset( $body['selection'] ) ) {
+        if (
+            ! is_array( $body )
+            || ! isset( $body['selection'] )
+            || ! is_array( $body['selection'] )
+            || ( $body['sessionId'] ?? '' ) !== $session_id
+            || ( $body['sourcePlatform'] ?? '' ) !== 'wordpress'
+        ) {
             throw new Pickup_Exception( 'Malformed pickup response' );
         }
 

@@ -47,6 +47,26 @@ final class Config {
         return wp_parse_url( self::web_url(), PHP_URL_HOST );
     }
 
+    /**
+     * Livid destination selected for rewritten video URLs. This is independent
+     * of LIVID_ENV, which selects the coordination API/popup environment.
+     */
+    public static function migration_target_env(): string {
+        $target = get_option( 'livid_target_env', 'production' );
+        return in_array( $target, [ 'production', 'staging' ], true )
+            ? $target
+            : 'production';
+    }
+
+    public static function migration_target_web_url(): string {
+        return self::ENVIRONMENTS[ self::migration_target_env() ]['web'];
+    }
+
+    public static function migration_target_server_web_url(): string {
+        $env = self::ENVIRONMENTS[ self::migration_target_env() ];
+        return $env['server_web'] ?? $env['web'];
+    }
+
     public static function popup_url(): string {
         return self::web_url() . '/x-site-migration';
     }

@@ -76,17 +76,17 @@ class Migrate_Job {
         }
 
         foreach ( $items as $item ) {
-            $match_data   = $item['match'];
-            $context_data = $item['context'];
-            $context      = Rewrite_Context::from_array( $context_data );
-            $match        = Embed_Match::from_array( $match_data );
-
-            self::log( "[{$run_id}] Processing embed_id={$match_data['embed_id']} type={$match_data['type']} post_id={$match_data['post_id']}" );
-
             try {
+                $match_data   = $item['match'];
+                $context_data = $item['context'];
+                $context      = Rewrite_Context::from_array( $context_data );
+                $match        = Embed_Match::from_array( $match_data );
+
+                self::log( "[{$run_id}] Processing embed_id={$match_data['embed_id']} type={$match_data['type']} post_id={$match_data['post_id']}" );
                 $this->migrator->migrate( $match, $context );
             } catch ( \Throwable $e ) {
                 self::log( "[{$run_id}] EXCEPTION: " . $e->getMessage() );
+                self::increment_failure( $run_id );
             }
         }
     }
@@ -95,20 +95,26 @@ class Migrate_Job {
      * Legacy handler for single-embed jobs already in the queue.
      */
     private function handle_single( array $match_data, array $context_data ): void {
-        $context = Rewrite_Context::from_array( $context_data );
-        $run_id  = $context->get_migration_run_id();
+        $run_id = (string) ( $context_data['migration_run_id'] ?? 'unknown' );
 
         if ( get_option( "livid_run_{$run_id}_cancelled" ) ) {
             return;
         }
 
-        $match = Embed_Match::from_array( $match_data );
-
         try {
+            $context = Rewrite_Context::from_array( $context_data );
+            $match   = Embed_Match::from_array( $match_data );
             $this->migrator->migrate( $match, $context );
         } catch ( \Throwable $e ) {
             self::log( "[{$run_id}] EXCEPTION: " . $e->getMessage() );
+            self::increment_failure( $run_id );
         }
+    }
+
+    private static function increment_failure( string $run_id ): void {
+        $option = "livid_run_{$run_id}_embed_failed";
+        $value  = (int) get_option( $option, 0 );
+        update_option( $option, $value + 1, false );
     }
 
     private static function log( string $message ): void {

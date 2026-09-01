@@ -109,7 +109,7 @@ final class Admin {
                 <h2>Move from Vimeo</h2>
 
                 <div class="livid-scope-notice">
-                    <p><strong>What we check:</strong> We look for Vimeo in the main text of your posts and pages. We don&rsquo;t look in sidebars, footers, some page-builder areas, or custom fields—if you use those, you may need to update them yourself.</p>
+                    <p><strong>What we check:</strong> We look for Vimeo in post and page content, supported Elementor/WPBakery/Bricks data, and LearnDash lesson/topic video progression. We don&rsquo;t look in sidebars, footers, options, or other custom fields—if you use those, you may need to update them yourself.</p>
                 </div>
 
                 <div
@@ -126,7 +126,7 @@ final class Admin {
                 </div>
 
                 <div class="livid-pre-migration" <?php echo $active_run ? 'style="display:none"' : ''; ?>>
-                    <p>We&rsquo;ll look for Vimeo in your content. Then you can pick which videos to use from Livid.</p>
+                    <p>We&rsquo;ll look for Vimeo across supported content and integrations. Then you can pick which videos to use from Livid.</p>
 
                     <div class="livid-action-buttons">
                         <button type="button" class="button button-primary" id="livid-scan-btn">
@@ -157,6 +157,7 @@ final class Admin {
                 <div class="livid-migration-complete" id="livid-migration-complete" style="display: none;">
                     <h3>All set</h3>
                     <p id="livid-migration-stats"></p>
+                    <p id="livid-migration-notice" class="description"></p>
                     <button type="button" class="button" id="livid-rescan-btn">Scan again</button>
                 </div>
 
@@ -350,6 +351,13 @@ final class Admin {
             get_current_user_id()
         );
 
+        if ( $result['queued_count'] === 0 ) {
+            wp_send_json_error( [
+                'message' => 'None of the selected videos could be safely queued. No WordPress content was changed; run a new search and try again.',
+                'dropped' => $result['dropped'],
+            ], 422 );
+        }
+
         update_option( 'livid_active_run_id', $result['run_id'] );
         $this->dispatch_queue();
 
@@ -384,12 +392,14 @@ final class Admin {
         $embed_total = (int) get_option( "livid_run_{$run_id}_embed_total", 0 );
         $embed_done  = (int) get_option( "livid_run_{$run_id}_embed_done", 0 );
         $embed_fail  = (int) get_option( "livid_run_{$run_id}_embed_failed", 0 );
+        $dropped     = (int) get_option( "livid_run_{$run_id}_dropped", 0 );
 
         wp_send_json_success( [
             'status'   => $status,
             'complete' => $embed_done,
-            'failed'   => $embed_fail,
-            'total'    => $embed_total,
+            'failed'   => $embed_fail + $dropped,
+            'dropped'  => $dropped,
+            'total'    => $embed_total + $dropped,
         ] );
     }
 
@@ -418,11 +428,7 @@ final class Admin {
      * Set via update_option( 'livid_target_env', 'production' | 'staging' ), default production.
      */
     private function target_env_for_migration(): string {
-        $v = get_option( 'livid_target_env', 'production' );
-        if ( ! in_array( $v, [ 'production', 'staging' ], true ) ) {
-            return 'production';
-        }
-        return $v;
+        return Config::migration_target_env();
     }
 
     private function dispatch_queue(): void {

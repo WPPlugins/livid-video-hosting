@@ -83,6 +83,22 @@ final class Scan_Job {
         }
         $meta_placeholders = implode( ', ', array_fill( 0, count( $meta_keys ), '%s' ) );
 
+        // API-backed sources such as LearnDash settings cannot be located by
+        // searching a known database column. Their strategies opt into a
+        // broad, post-type-scoped candidate branch instead.
+        $candidate_types = array_values(
+            array_intersect( $this->scanner->candidate_post_types(), $include_types )
+        );
+        $candidate_union = '';
+        if ( ! empty( $candidate_types ) ) {
+            $candidate_placeholders = implode( ', ', array_fill( 0, count( $candidate_types ), '%s' ) );
+            $candidate_union = "
+                    UNION
+                    SELECT ID FROM {$wpdb->posts}
+                    WHERE post_type IN ({$candidate_placeholders})
+                      AND post_status IN ('publish','future','draft','pending','private')";
+        }
+
         // The IN(…) is repeated in each UNION branch, so $include_types appears twice
         // alongside the LIKE patterns per branch (plus the meta keys).
         $prepare_args = array_merge(
@@ -91,6 +107,7 @@ final class Scan_Job {
             $meta_keys,
             [ '%vimeo%' ],
             array_values( $include_types ),
+            $candidate_types,
             [ self::BATCH_SIZE, $offset ]
         );
 
@@ -104,10 +121,9 @@ final class Scan_Job {
         //  - $include_types is derived from get_post_types() minus a hardcoded
         //    blocklist, so there's no user-controlled SQL surface here.
         //
-        // We union two candidate sets: posts whose post_content matches %vimeo%,
-        // and posts whose builder meta blob (Elementor, Bricks, …) contains
-        // 'vimeo'. The strategies themselves filter on their own get_source()
-        // so a post that only matches via meta still gets scanned correctly.
+        // We union candidate sets for matching post_content, matching builder
+        // meta (Elementor, Bricks, …), and any API-backed strategy post types.
+        // The strategies themselves filter on their own source and post type.
         // phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
         $post_ids = $wpdb->get_col(
             $wpdb->prepare(
@@ -123,6 +139,7 @@ final class Scan_Job {
                       AND pm.meta_value LIKE %s
                       AND p.post_type IN ({$placeholders})
                       AND p.post_status IN ('publish','future','draft','pending','private')
+                    {$candidate_union}
                 ) AS candidates
                 ORDER BY ID
                 LIMIT %d OFFSET %d",
@@ -138,14 +155,22 @@ final class Scan_Job {
             $post_id = (int) $post_id;
             $matches = $this->scanner->scan_post( $post_id );
 
+            $has_revisioned_match = false;
+
             foreach ( $matches as $match ) {
                 $batch_matches[] = $match->to_array();
+                if ( $this->scanner->source_for_type( $match->get_type() ) === 'post_content' ) {
+                    $has_revisioned_match = true;
+                }
+                if ( $match->get_type() === 'learndash_video' ) {
+                    $warnings['learndash_resume'] = 'LearnDash playback positions are tied to the video URL and will reset for videos you replace. Existing lesson and course completion records are not changed.';
+                }
             }
 
             $post_type = get_post_type( $post_id );
-            if ( $post_type && ! wp_revisions_enabled( get_post( $post_id ) ) ) {
+            if ( $has_revisioned_match && $post_type && ! wp_revisions_enabled( get_post( $post_id ) ) ) {
                 $warnings[ $post_type ] = sprintf(
-                    'Revisions are disabled for post type "%s". Migration edits cannot be rolled back via revisions.',
+                    'Revisions are disabled for post type "%s". Main-content migration edits cannot be rolled back via revisions.',
                     $post_type
                 );
             }

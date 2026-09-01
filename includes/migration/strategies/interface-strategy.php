@@ -24,6 +24,8 @@ interface Strategy_Interface {
      * 'meta_serialized:<key>' — the meta value is an array; the pipeline
      *   passes it through PHP serialize()/unserialize() so the strategy
      *   still sees a string (e.g. Bricks' element list).
+     * 'learndash_setting:<key>' — the pipeline uses LearnDash's public
+     *   settings getter/updater instead of touching serialized meta.
      *
      * Scanner and Migrator use this to fetch the right source and route
      * the writeback to the right place.

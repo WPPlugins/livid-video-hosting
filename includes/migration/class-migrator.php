@@ -4,13 +4,19 @@ namespace Livid\Migration;
 
 defined( 'ABSPATH' ) || exit;
 
+use Livid\Migration\Strategies\Candidate_Post_Types_Interface;
+
 final class Migrator {
 
     /** @var Strategy_Registry */
     private $strategies;
 
-    public function __construct( Strategy_Registry $strategies ) {
+    /** @var Migration_Backup */
+    private $backup;
+
+    public function __construct( Strategy_Registry $strategies, ?Migration_Backup $backup = null ) {
         $this->strategies = $strategies;
+        $this->backup     = $backup ?? new Migration_Backup();
     }
 
     /**
@@ -39,9 +45,26 @@ final class Migrator {
 
         $strategy = $this->strategies->get( $type );
         $source   = $strategy->get_source();
+
+        if (
+            $strategy instanceof Candidate_Post_Types_Interface
+            && ! in_array( $post->post_type, $strategy->get_candidate_post_types(), true )
+        ) {
+            throw new \RuntimeException( esc_html( "Post {$post_id} is no longer a supported {$type} post" ) );
+        }
+        if ( ! Scanner::source_is_available( $source ) ) {
+            throw new \RuntimeException( esc_html( "The integration required by source {$source} is unavailable" ) );
+        }
+
         $content  = Scanner::read_source( $post, $source );
 
-        $fresh_match = $this->relocate( $strategy, $post_id, $content, $vimeo_id );
+        // A LearnDash step has one dedicated video setting. Preserve the
+        // signed scan-time value hash so a later manual edit is never
+        // overwritten. Multi-embed content sources still need relocation as
+        // earlier rewrites may legitimately shift their locators.
+        $fresh_match = strpos( $source, 'learndash_setting:' ) === 0
+            ? $match
+            : $this->relocate( $strategy, $post_id, $content, $vimeo_id );
         if ( $fresh_match === null ) {
             self::log( "[$run_id] SKIP: Vimeo ID {$vimeo_id} no longer found by {$type} in post {$post_id} (already migrated?)" );
             self::increment_counter( $run_id, 'embed_done' );
@@ -60,7 +83,7 @@ final class Migrator {
 
         wp_set_current_user( $context->get_initiating_user_id() );
 
-        $write_ok = $this->write_back( $post, $source, $new_content, $context, $run_id );
+        $write_ok = $this->write_back( $post, $source, $content, $new_content, $context, $run_id );
 
         if ( $write_ok ) {
             self::log( "[$run_id] OK: Post {$post_id} updated (embed {$embed_id})" );
@@ -78,6 +101,7 @@ final class Migrator {
     private function write_back(
         \WP_Post $post,
         string $source,
+        string $original_content,
         string $new_content,
         Rewrite_Context $context,
         string $run_id
@@ -107,6 +131,29 @@ final class Migrator {
             return true;
         }
 
+        if (
+            strpos( $source, 'meta:' ) === 0
+            || strpos( $source, 'meta_serialized:' ) === 0
+            || strpos( $source, 'learndash_setting:' ) === 0
+        ) {
+            if ( Scanner::read_source( $post, $source ) !== $original_content ) {
+                self::log( "[$run_id] FAIL: {$source} changed before writeback on post {$post->ID}" );
+                return false;
+            }
+
+            $snapshotted = $this->backup->snapshot(
+                $post,
+                $source,
+                $original_content,
+                $new_content,
+                $context
+            );
+            if ( ! $snapshotted ) {
+                self::log( "[$run_id] FAIL: could not persist an immutable backup for {$source} on post {$post->ID}" );
+                return false;
+            }
+        }
+
         if ( strpos( $source, 'meta:' ) === 0 ) {
             $meta_key = substr( $source, 5 );
             $updated  = update_post_meta( $post->ID, $meta_key, wp_slash( $new_content ) );
@@ -133,6 +180,23 @@ final class Migrator {
             return true;
         }
 
+        if ( strpos( $source, 'learndash_setting:' ) === 0 ) {
+            if ( ! function_exists( 'learndash_update_setting' ) ) {
+                self::log( "[$run_id] FAIL: LearnDash settings API is unavailable" );
+                return false;
+            }
+
+            $setting = substr( $source, strlen( 'learndash_setting:' ) );
+            $updated = learndash_update_setting( $post->ID, $setting, $new_content );
+            if ( $updated !== true ) {
+                self::log( "[$run_id] FAIL: learndash_update_setting returned false for {$setting} on post {$post->ID}" );
+                return false;
+            }
+
+            self::invalidate_oembed_cache( $post->ID );
+            return true;
+        }
+
         self::log( "[$run_id] FAIL: Unknown source '{$source}'" );
         return false;
     }
@@ -155,6 +219,17 @@ final class Migrator {
             if ( $elementor && isset( $elementor->files_manager ) && method_exists( $elementor->files_manager, 'clear_cache' ) ) {
                 $elementor->files_manager->clear_cache();
             }
+        }
+    }
+
+    /**
+     * Delete generated WordPress oEmbed metadata after changing an embed source.
+     */
+    private static function invalidate_oembed_cache( int $post_id ): void {
+        global $wp_embed;
+
+        if ( isset( $wp_embed ) && method_exists( $wp_embed, 'delete_oembed_caches' ) ) {
+            $wp_embed->delete_oembed_caches( $post_id );
         }
     }
 

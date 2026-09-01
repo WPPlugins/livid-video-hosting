@@ -223,9 +223,10 @@ jQuery(document).ready(function ($) {
                 var d = response.data;
 
                 if (d.total > 0) {
-                    var pct = Math.round((d.complete / d.total) * 100);
+                    var processed = d.complete + d.failed;
+                    var pct = Math.round((processed / d.total) * 100);
                     updateProgressBar(
-                        'Updating… ' + d.complete + '/' + d.total +
+                        'Updating… ' + processed + '/' + d.total +
                         (d.failed > 0 ? ' (' + d.failed + ' need attention)' : ''),
                         pct
                     );
@@ -346,6 +347,7 @@ jQuery(document).ready(function ($) {
             var closeWatcher = watchForClose(popup, reject);
 
             function handler(event) {
+                if (event.source !== popup) return;
                 if (event.origin !== expectedOrigin) return;
                 if (!event.data || event.data.type !== 'livid_popup_ready') return;
                 if (event.data.nonce !== nonce) return;
@@ -363,6 +365,7 @@ jQuery(document).ready(function ($) {
             var closeWatcher = watchForClose(popup, reject);
 
             function handler(event) {
+                if (event.source !== popup) return;
                 if (event.origin !== expectedOrigin) return;
                 if (!event.data || event.data.type !== 'livid_migration_ready') return;
                 if (event.data.nonce !== nonce) return;
@@ -420,10 +423,12 @@ jQuery(document).ready(function ($) {
             $scanResults.hide();
             pollMigrationProgress(currentRunId);
         })
-        .fail(function () {
+        .fail(function (xhr) {
             hideLoading();
             $scanResults.show();
-            showError('We couldn\'t finish. Check your connection and try again.');
+            var response = xhr && xhr.responseJSON;
+            var message = response && response.data && response.data.message;
+            showError(message || 'We couldn\'t finish. Check your connection and try again.');
         });
     }
 
@@ -443,7 +448,7 @@ jQuery(document).ready(function ($) {
         var total = matches.length;
 
         var summaryHtml = '<h3>What we found</h3>';
-        summaryHtml += '<p>We found <strong>' + total + '</strong> Vimeo video' + (total !== 1 ? 's' : '') + ' in your main content.</p>';
+        summaryHtml += '<p>We found <strong>' + total + '</strong> Vimeo video' + (total !== 1 ? 's' : '') + ' across supported content and integrations.</p>';
 
         if (total > 0) {
             summaryHtml += '<p><span class="livid-status-badge livid-status-ready">' + total + ' video' + (total !== 1 ? 's' : '') + ' — choose in Livid below</span></p>';
@@ -463,7 +468,7 @@ jQuery(document).ready(function ($) {
         }
 
         var advisoryHtml = '<div class="notice notice-info inline">' +
-            '<p>We only look in the main text of posts and pages. Videos in some sidebars, builders, or custom fields may need to be updated by hand.</p>' +
+            '<p>We check post content, supported Elementor/WPBakery/Bricks data, and LearnDash video progression. Videos in sidebars, options, unsupported builders, or other custom fields may need to be updated by hand.</p>' +
             '</div>';
         $('#livid-advisory').html(advisoryHtml);
 
@@ -486,6 +491,14 @@ jQuery(document).ready(function ($) {
             statsText += ' ' + data.failed + ' need attention.';
         }
         $('#livid-migration-stats').text(statsText);
+        if (data.dropped > 0) {
+            $('#livid-migration-notice').text(
+                data.dropped + ' selected video' + (data.dropped !== 1 ? 's were' : ' was') +
+                ' rejected before editing because the returned migration data was invalid or stale.'
+            );
+        } else {
+            $('#livid-migration-notice').text('');
+        }
         $('#livid-migration-complete').show();
         currentRunId = null;
     }

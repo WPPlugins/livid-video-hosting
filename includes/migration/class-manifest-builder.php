@@ -62,7 +62,19 @@ final class Manifest_Builder {
 
         $payload = json_decode( $wrapper['p'], true );
 
-        if ( ! is_array( $payload ) || ! isset( $payload['embed_id'], $payload['post_id'], $payload['embed_type'] ) ) {
+        if (
+            ! is_array( $payload )
+            || ! isset( $payload['embed_id'], $payload['post_id'], $payload['embed_type'], $payload['vimeo_id'], $payload['locator'] )
+            || ! is_string( $payload['embed_id'] )
+            || $payload['embed_id'] === ''
+            || ! is_numeric( $payload['post_id'] )
+            || (int) $payload['post_id'] <= 0
+            || ! is_string( $payload['embed_type'] )
+            || $payload['embed_type'] === ''
+            || ! is_string( $payload['vimeo_id'] )
+            || preg_match( '/^\d+$/', $payload['vimeo_id'] ) !== 1
+            || ! is_array( $payload['locator'] )
+        ) {
             throw new \RuntimeException( 'Malformed external_ref payload' );
         }
 

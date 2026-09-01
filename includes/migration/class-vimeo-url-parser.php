@@ -18,6 +18,7 @@ final class Vimeo_Url_Parser {
      *   All of the above with trailing slash, query params (?h=abc&autoplay=1), fragments
      */
     private const PATTERN = '{
+        ^                                   # start of URL
         https?://                          # scheme
         (?:www\.)?                         # optional www
         (?:

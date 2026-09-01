@@ -2,6 +2,8 @@
 
 namespace Livid\Migration;
 
+use Livid\Migration\Strategies\Candidate_Post_Types_Interface;
+
 final class Scanner {
 
     /** @var Strategy_Registry */
@@ -15,7 +17,8 @@ final class Scanner {
      * Scan a single post for Vimeo embeds across all registered strategies.
      *
      * Each strategy declares its source via get_source(); 'post_content' reads
-     * $post->post_content, 'meta:<key>' reads the named post meta value.
+     * $post->post_content, 'meta:<key>' reads the named post meta value, and
+     * API-backed descriptors use the owning integration's public getter.
      *
      * @return Embed_Match[]
      */
@@ -27,7 +30,19 @@ final class Scanner {
 
         $matches = [];
         foreach ( $this->strategies->all() as $strategy ) {
-            $content = self::read_source( $post, $strategy->get_source() );
+            if (
+                $strategy instanceof Candidate_Post_Types_Interface
+                && ! in_array( $post->post_type, $strategy->get_candidate_post_types(), true )
+            ) {
+                continue;
+            }
+
+            $source = $strategy->get_source();
+            if ( ! self::source_is_available( $source ) ) {
+                continue;
+            }
+
+            $content = self::read_source( $post, $source );
             if ( $content === '' ) {
                 continue;
             }
@@ -57,6 +72,40 @@ final class Scanner {
     }
 
     /**
+     * Post types that must be scanned even when neither content nor known meta
+     * contains the word "vimeo".
+     *
+     * @return string[]
+     */
+    public function candidate_post_types(): array {
+        $types = [];
+        foreach ( $this->strategies->all() as $strategy ) {
+            if ( $strategy instanceof Candidate_Post_Types_Interface ) {
+                $types = array_merge( $types, $strategy->get_candidate_post_types() );
+            }
+        }
+        return array_values( array_unique( array_filter( $types ) ) );
+    }
+
+    /**
+     * Resolve a registered strategy type to its source descriptor.
+     */
+    public function source_for_type( string $type ): string {
+        return $this->strategies->get( $type )->get_source();
+    }
+
+    /**
+     * Whether the integration API needed by a source is currently available.
+     */
+    public static function source_is_available( string $source ): bool {
+        if ( strpos( $source, 'learndash_setting:' ) === 0 ) {
+            return function_exists( 'learndash_get_setting' )
+                && function_exists( 'learndash_update_setting' );
+        }
+        return true;
+    }
+
+    /**
      * Read the source content for a given strategy source descriptor.
      */
     public static function read_source( \WP_Post $post, string $source ): string {
@@ -72,6 +121,14 @@ final class Scanner {
             $meta_key = substr( $source, 16 );
             $value    = get_post_meta( $post->ID, $meta_key, true );
             return is_array( $value ) ? serialize( $value ) : ''; // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_serialize
+        }
+        if ( strpos( $source, 'learndash_setting:' ) === 0 ) {
+            if ( ! function_exists( 'learndash_get_setting' ) ) {
+                return '';
+            }
+            $setting = substr( $source, strlen( 'learndash_setting:' ) );
+            $value   = learndash_get_setting( $post->ID, $setting );
+            return is_string( $value ) ? $value : '';
         }
         return '';
     }

@@ -50,15 +50,22 @@ final class OEmbed {
     }
 
     public function register_provider(): void {
-        // Pattern is matched against URLs in post content (browser-facing
-        // host), but the endpoint URL is fetched server-side from inside
-        // the WP runtime — they can differ in local-dev where the WP
-        // container reaches the host via host.docker.internal.
-        $web      = Config::web_url();
-        $endpoint = Config::server_web_url() . '/oembed';
-        wp_oembed_add_provider( $web . '/watch/*', $endpoint );
-        wp_oembed_add_provider( $web . '/video/*', $endpoint );
-        wp_oembed_add_provider( $web . '/embed/*', $endpoint );
+        // Keep the runtime endpoint authoritative when the migration target
+        // uses the same browser-facing host.
+        $providers = [ Config::web_url() => Config::server_web_url() ];
+        $target_web = Config::migration_target_web_url();
+        if ( ! array_key_exists( $target_web, $providers ) ) {
+            $providers[ $target_web ] = Config::migration_target_server_web_url();
+        }
+
+        foreach ( $providers as $web => $server_web ) {
+            // The content pattern is browser-facing, while local development
+            // needs a distinct server-reachable host for the oEmbed request.
+            $endpoint = $server_web . '/oembed';
+            wp_oembed_add_provider( $web . '/watch/*', $endpoint );
+            wp_oembed_add_provider( $web . '/video/*', $endpoint );
+            wp_oembed_add_provider( $web . '/embed/*', $endpoint );
+        }
     }
 
     private const LIVID_HOSTS = [

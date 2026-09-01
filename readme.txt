@@ -3,7 +3,7 @@ Tags: video, embed, vimeo, livid, migration
 Requires at least: 6.5
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.6.5
+Stable tag: 1.7.0
 License: MIT
 License URI: https://opensource.org/licenses/MIT
 
@@ -21,10 +21,11 @@ Livid is a video hosting platform. This plugin serves two purposes:
 
 * **Automatic embeds** — Paste any livid.com URL and it auto-embeds
 * **Page builder ready** — Native Livid Video elements for Elementor, WPBakery, and Bricks, a Livid video type in Slider Revolution, plus a `[livid_video]` shortcode
-* **Complete scanning** — Finds Vimeo iframes, Gutenberg embed blocks, bare URLs, `[embed]` and `[vimeo]` shortcodes, Elementor widgets, WPBakery elements, and Bricks elements
+* **LearnDash ready** — Livid lesson and topic embeds support LearnDash video progression, resume tracking, and completion
+* **Complete scanning** — Finds Vimeo iframes, Gutenberg embed blocks, bare URLs, `[embed]` and `[vimeo]` shortcodes, Elementor widgets, WPBakery elements, Bricks elements, and LearnDash lesson/topic progression URLs
 * **Background processing** — Scan and migration run as Action Scheduler jobs so they won't time out on large sites
 * **Safe replacement** — Only replaces the specific videos you select through the Livid migration popup
-* **Revision tracking** — Each migrated post gets a revision tagged with the migration run ID
+* **Rollback data** — Main-content edits create a tagged WordPress revision; supported builder and LearnDash setting edits get an immutable pre-write snapshot
 * **Permanent install** — Keep the plugin active for continued Livid embed support
 
 = How It Works =
@@ -32,13 +33,13 @@ Livid is a video hosting platform. This plugin serves two purposes:
 The plugin registers Livid as an oEmbed provider, which is active immediately upon installation. For migration:
 
 1. Go to Settings > Livid and click "Start Scan"
-2. The plugin scans post content across all public post types for Vimeo embeds
+2. The plugin scans supported post content, page-builder data, and LearnDash lesson/topic progression settings for Vimeo embeds
 3. A popup opens where you select which videos to migrate and map them to Livid video IDs
 4. The plugin rewrites the selected embeds in the background
 
 = Scope =
 
-Migration scans and rewrites `post_content` plus the page builder data for Elementor (`_elementor_data`) and Bricks (`_bricks_page_content_2`). Options, widget content, theme settings, and other post meta are not modified.
+Migration scans and rewrites `post_content`, supported page-builder data for Elementor (`_elementor_data`) and Bricks (`_bricks_page_content_2`), and LearnDash's `lesson_video_url` setting for lessons/topics. Options, widget content, theme settings, and other post meta are not modified.
 
 == Installation ==
 
@@ -60,11 +61,15 @@ No. The migration only replaces the specific Vimeo embeds you select. Anything y
 
 = Can I undo the migration? =
 
-Each migrated post creates a WordPress revision tagged with the migration run ID, so you can revert individual posts. Back up your database before running a large migration.
+Main-content edits create a WordPress revision tagged with the migration run ID. Builder and LearnDash fields are not revisioned by WordPress, so the plugin saves an immutable pre-write snapshot for those sources. Back up your database before running a large migration.
 
 = What embed formats are supported? =
 
-Gutenberg embed blocks, raw iframes, bare Vimeo URLs (auto-embeds), `[embed]` and `[vimeo]` shortcodes, Elementor widgets, WPBakery elements (both `[vc_video]` links and Vimeo iframes inside raw-HTML blocks), and Bricks elements (Video elements and Vimeo iframes inside rich-text elements).
+Gutenberg embed blocks, raw iframes, bare Vimeo URLs (auto-embeds), `[embed]` and `[vimeo]` shortcodes, Elementor widgets, WPBakery elements (both `[vc_video]` links and Vimeo iframes inside raw-HTML blocks), Bricks elements (Video elements and Vimeo iframes inside rich-text elements), and LearnDash lesson/topic video-progression URLs.
+
+= What happens to LearnDash learner progress after replacing a video? =
+
+Lesson and course completion records are not changed. LearnDash derives partial playback resume data from the video URL, so an in-progress playback position resets when that URL changes from Vimeo to Livid.
 
 == External Services ==
 This plugin interacts with Livid in two ways:
@@ -75,6 +80,9 @@ This plugin registers Livid as an oEmbed provider in WordPress. When a Livid vid
 Both interactions are in line with Livid's [terms of service](https://support.livid.com/article/18-livid-terms-of-service) and [privacy policy](https://support.livid.com/article/17-livid-privacy-policy).
 
 == Changelog ==
+
+= 1.7.0 =
+* Add LearnDash video progression support for Livid embeds, including bulk replacement of lesson and topic Vimeo progression URLs through the existing Livid migration flow. Preserve Vimeo-compatible resume, focus-pause, replay, and completion behavior for LearnDash and Video Resume for LearnDash, including bounded resume-seek recovery and reliable completion at the playback endpoint.
 
 = 1.6.5 =
 * The Elementor, WPBakery, and Bricks video widgets now default to matching each video's real aspect ratio automatically. The fixed ratio options (16:9, 4:3, 9:16, and the rest) are still available when you want to set one explicitly.

@@ -1,5 +1,15 @@
 # @livid/vimeo-migrator-wordpress
 
+## 1.7.0
+
+### Minor Changes
+
+- f182d5b: Add LearnDash video progression support for Livid embeds, including bulk
+  replacement of lesson and topic Vimeo progression URLs through the existing
+  Livid migration flow. Preserve Vimeo-compatible resume, focus-pause, replay,
+  and completion behavior for LearnDash and Video Resume for LearnDash, including
+  bounded resume-seek recovery and reliable completion at the playback endpoint.
+
 ## 1.6.5
 
 ### Patch Changes

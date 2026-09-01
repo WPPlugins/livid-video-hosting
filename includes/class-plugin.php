@@ -20,6 +20,7 @@ use Livid\Migration\Strategies\Vimeo_Shortcode_Strategy;
 use Livid\Migration\Strategies\Elementor_Strategy;
 use Livid\Migration\Strategies\Wpbakery_Strategy;
 use Livid\Migration\Strategies\Bricks_Strategy;
+use Livid\Migration\Strategies\Learndash_Video_Strategy;
 
 final class Plugin {
 
@@ -55,6 +56,7 @@ final class Plugin {
         new \Livid\WPBakery\Bootstrap();
         new \Livid\Bricks\Bootstrap();
         new \Livid\RevSlider\Bootstrap();
+        new \Livid\LearnDash\Bootstrap();
 
         if ( is_admin() ) {
             $manifest_builder    = new Manifest_Builder();
@@ -103,6 +105,7 @@ final class Plugin {
         $this->strategies->register( new Elementor_Strategy() );
         $this->strategies->register( new Wpbakery_Strategy() );
         $this->strategies->register( new Bricks_Strategy() );
+        $this->strategies->register( new Learndash_Video_Strategy() );
 
         do_action( 'livid_register_migration_strategies', $this->strategies );
     }
