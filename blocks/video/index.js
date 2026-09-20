@@ -16,6 +16,65 @@
     var Notice            = wp.components.Notice;
     var ServerSideRender  = wp.serverSideRender;
 
+    // WordPress.com's editor oEmbed proxy doesn't treat Livid as a trusted
+    // provider, so core's wp_filter_oembed_result() rewrites the response into
+    // a class="wp-embedded-content" iframe. Gutenberg's isFromWordPress() then
+    // renders that as a static WordPress-post card (an image) instead of the
+    // video. Undo it in the browser: restore the provider's clean responsive
+    // iframe so the editor preview matches the front end. A no-op on hosts
+    // (self-hosted WP) where the provider is trusted and the response is clean.
+    function isLividOembed( r ) {
+        if ( ! r || typeof r !== 'object' || ! r.html ) { return false; }
+        if ( r.provider_name === 'Livid' ) { return true; }
+        var m = r.html.match( /src=["']([^"']+)["']/ );
+        if ( ! m ) { return false; }
+        try {
+            var host = new URL( m[1], 'https://livid.com' ).hostname;
+            return host === 'livid.com' || host.slice( -10 ) === '.livid.com';
+        } catch ( e ) { return false; }
+    }
+
+    function restoreLividEmbed( r ) {
+        var m = r.html.match( /src=(["'])(.*?)\1/ );
+        if ( ! m ) { return r.html; }
+        var src   = m[2].replace( /#.*$/, '' );
+        var w     = parseInt( r.width, 10 ) || 16;
+        var h     = parseInt( r.height, 10 ) || 9;
+        // Livid derives the responsive padding from the thumbnail aspect;
+        // fall back to the iframe dimensions when the thumbnail is absent.
+        var padW  = parseInt( r.thumbnail_width, 10 ) || w;
+        var padH  = parseInt( r.thumbnail_height, 10 ) || h;
+        var pad   = ( padH / padW * 100 ).toFixed( 3 );
+        var title = String( r.title || '' ).replace( /&/g, '&amp;' ).replace( /"/g, '&quot;' );
+        return '<div style="padding:' + pad + '% 0 0 0;position:relative;width:100%;">' +
+            '<iframe title="' + title + '" ' +
+            'style="position:absolute;top:0;left:0;width:100%;height:100%;" ' +
+            'width="' + w + '" height="' + h + '" ' +
+            'allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture; web-share" ' +
+            'allowfullscreen frameborder="0" referrerpolicy="strict-origin-when-cross-origin" ' +
+            'src="' + src + '"></iframe></div>';
+    }
+
+    if ( wp.apiFetch && wp.apiFetch.use ) {
+        wp.apiFetch.use( function ( options, next ) {
+            var target = options.path || options.url || '';
+            if ( target.indexOf( '/oembed/1.0/proxy' ) === -1 ) {
+                return next( options );
+            }
+            return Promise.resolve( next( options ) ).then( function ( response ) {
+                if (
+                    response &&
+                    response.html &&
+                    response.html.indexOf( 'wp-embedded-content' ) !== -1 &&
+                    isLividOembed( response )
+                ) {
+                    response.html = restoreLividEmbed( response );
+                }
+                return response;
+            } );
+        } );
+    }
+
     var pluginUrl = ( window.lividBlock && window.lividBlock.pluginUrl ) || '';
     var icon = el( 'img', {
         src: pluginUrl + 'blocks/video/icon.svg',

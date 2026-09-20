@@ -96,17 +96,29 @@ final class Manifest_Builder {
         $title    = $post ? $post->post_title : "(post {$post_id})";
         $vimeo_id = $match_data['vimeo_id'];
 
+        $groups = [
+            [
+                'key'   => 'post',
+                'label' => $title,
+                'url'   => $post ? get_permalink( $post ) : null,
+            ],
+        ];
+
+        // Cluster ACF matches under the field they came from so they read
+        // distinctly from render-controlled embeds in the selection UI.
+        if ( ( $match_data['type'] ?? '' ) === 'acf' ) {
+            $field_label = $match_data['display']['field'] ?? 'Custom field';
+            $groups[]    = [
+                'key'   => 'acf',
+                'label' => sprintf( 'Custom field: %s', $field_label ),
+            ];
+        }
+
         return [
             'externalRef'    => $this->encode_external_ref( $match_data ),
             'videoRef'       => "vimeo:{$vimeo_id}",
             'label'          => $title,
-            'groups'         => [
-                [
-                    'key'   => 'post',
-                    'label' => $title,
-                    'url'   => $post ? get_permalink( $post ) : null,
-                ],
-            ],
+            'groups'         => $groups,
             'contextSnippet' => $match_data['display']['label'] ?? null,
             'thumbnailUrl'  => "https://i.vimeocdn.com/video/{$vimeo_id}.jpg",
         ];

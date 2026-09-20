@@ -56,6 +56,14 @@ final class Migrator {
             throw new \RuntimeException( esc_html( "The integration required by source {$source} is unavailable" ) );
         }
 
+        // ACF fields are addressed per-match (the meta key lives in the
+        // locator), not by one fixed source string, so they take a dedicated
+        // targeted-writeback path.
+        if ( $source === 'acf' ) {
+            $this->migrate_acf( $match, $context, $strategy, $post, $run_id );
+            return;
+        }
+
         $content  = Scanner::read_source( $post, $source );
 
         // A LearnDash step has one dedicated video setting. Preserve the
@@ -199,6 +207,68 @@ final class Migrator {
 
         self::log( "[$run_id] FAIL: Unknown source '{$source}'" );
         return false;
+    }
+
+    /**
+     * Migrate a single Vimeo reference stored in an ACF field.
+     *
+     * The field is read fresh and rewritten in place; the strategy's rewrite is
+     * a no-op unless the exact scan-time substring is still present, so a
+     * concurrent edit is never clobbered and re-runs are idempotent.
+     */
+    private function migrate_acf(
+        Embed_Match $match,
+        Rewrite_Context $context,
+        Strategies\Strategy_Interface $strategy,
+        \WP_Post $post,
+        string $run_id
+    ): void {
+        $locator   = $match->get_locator();
+        $meta_key  = (string) ( $locator['meta_key'] ?? '' );
+        $field_key = (string) ( $locator['field_key'] ?? '' );
+
+        if ( $meta_key === '' ) {
+            self::log( "[$run_id] FAIL: ACF match missing meta_key (embed {$match->get_embed_id()})" );
+            self::increment_counter( $run_id, 'embed_failed' );
+            return;
+        }
+
+        $current = get_post_meta( $post->ID, $meta_key, true );
+        $current = is_string( $current ) ? $current : '';
+
+        $new_value = $strategy->rewrite( $current, $match, $context );
+
+        if ( $new_value === $current ) {
+            self::log( "[$run_id] SKIP: ACF field {$meta_key} unchanged on post {$post->ID} (already migrated?)" );
+            self::increment_counter( $run_id, 'embed_done' );
+            return;
+        }
+
+        wp_set_current_user( $context->get_initiating_user_id() );
+
+        $backup_source = 'acf:' . $meta_key;
+        if ( ! $this->backup->snapshot( $post, $backup_source, $current, $new_value, $context ) ) {
+            self::log( "[$run_id] FAIL: could not persist an immutable backup for {$backup_source} on post {$post->ID}" );
+            self::increment_counter( $run_id, 'embed_failed' );
+            return;
+        }
+
+        // Prefer ACF's own updater (keeps the field-key companion meta and any
+        // field-type side effects correct); fall back to raw meta if unavailable.
+        if ( $field_key !== '' && function_exists( 'update_field' ) ) {
+            update_field( $field_key, $new_value, $post->ID );
+            $ok = ( (string) get_post_meta( $post->ID, $meta_key, true ) === $new_value );
+        } else {
+            $ok = ( update_post_meta( $post->ID, $meta_key, wp_slash( $new_value ) ) !== false );
+        }
+
+        if ( $ok ) {
+            self::log( "[$run_id] OK: ACF field {$meta_key} on post {$post->ID} migrated (embed {$match->get_embed_id()})" );
+            self::increment_counter( $run_id, 'embed_done' );
+        } else {
+            self::log( "[$run_id] FAIL: ACF writeback failed for {$meta_key} on post {$post->ID}" );
+            self::increment_counter( $run_id, 'embed_failed' );
+        }
     }
 
     /**

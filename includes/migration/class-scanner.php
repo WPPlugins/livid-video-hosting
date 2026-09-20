@@ -3,6 +3,7 @@
 namespace Livid\Migration;
 
 use Livid\Migration\Strategies\Candidate_Post_Types_Interface;
+use Livid\Migration\Strategies\Meta_Keys_Provider;
 
 final class Scanner {
 
@@ -42,6 +43,13 @@ final class Scanner {
                 continue;
             }
 
+            // ACF reads its own dynamic set of fields rather than one fixed
+            // source string, so it scans from the post id directly.
+            if ( $source === 'acf' ) {
+                $matches = array_merge( $matches, $strategy->scan( $post_id, '' ) );
+                continue;
+            }
+
             $content = self::read_source( $post, $source );
             if ( $content === '' ) {
                 continue;
@@ -66,6 +74,26 @@ final class Scanner {
                 if ( strpos( $source, $prefix ) === 0 ) {
                     $keys[] = substr( $source, strlen( $prefix ) );
                 }
+            }
+            if ( $strategy instanceof Meta_Keys_Provider ) {
+                $keys = array_merge( $keys, $strategy->get_meta_source_keys() );
+            }
+        }
+        return array_values( array_unique( $keys ) );
+    }
+
+    /**
+     * Meta keys to sweep for bare numeric video IDs, contributed by opt-in
+     * strategies (empty unless a Meta_Keys_Provider has bare-ID matching on).
+     * The scan job runs a numeric REGEXP over just these keys.
+     *
+     * @return string[]
+     */
+    public function numeric_meta_source_keys(): array {
+        $keys = [];
+        foreach ( $this->strategies->all() as $strategy ) {
+            if ( $strategy instanceof Meta_Keys_Provider ) {
+                $keys = array_merge( $keys, $strategy->get_numeric_meta_source_keys() );
             }
         }
         return array_values( array_unique( $keys ) );
@@ -101,6 +129,9 @@ final class Scanner {
         if ( strpos( $source, 'learndash_setting:' ) === 0 ) {
             return function_exists( 'learndash_get_setting' )
                 && function_exists( 'learndash_update_setting' );
+        }
+        if ( $source === 'acf' ) {
+            return function_exists( 'acf_get_field_groups' ) && function_exists( 'acf_get_fields' );
         }
         return true;
     }

@@ -1,5 +1,15 @@
 # @livid/vimeo-migrator-wordpress
 
+## 1.8.0
+
+### Minor Changes
+
+- 0aca68d: Migrate Vimeo videos stored in Advanced Custom Fields. Tick "also check ACF custom fields" when moving from Vimeo to include links found in text, textarea, URL, oEmbed, and number fields, with an optional mode for matching plain video IDs. Every change is backed up so it can be rolled back.
+
+### Patch Changes
+
+- 8b0503c: Livid video embeds now preview as the video in the block editor on WordPress.com-hosted sites, matching how they already display on the published page.
+
 ## 1.7.0
 
 ### Minor Changes

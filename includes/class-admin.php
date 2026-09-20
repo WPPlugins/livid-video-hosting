@@ -128,6 +128,28 @@ final class Admin {
                 <div class="livid-pre-migration" <?php echo $active_run ? 'style="display:none"' : ''; ?>>
                     <p>We&rsquo;ll look for Vimeo across supported content and integrations. Then you can pick which videos to use from Livid.</p>
 
+                    <?php if ( function_exists( 'acf_get_field_groups' ) ) : ?>
+                    <div class="livid-acf-optin">
+                        <label>
+                            <input type="checkbox" id="livid-acf-fields" />
+                            Also check ACF custom fields (advanced)
+                        </label>
+
+                        <div id="livid-acf-warning" class="notice notice-warning inline" style="display:none;">
+                            <p><strong>Read this first.</strong> This changes the value stored in your ACF fields from a Vimeo reference to the Livid equivalent. It does <strong>not</strong> control how your theme or plugins display those fields &mdash; a Livid URL or ID may not behave the way the Vimeo one did. Try it on a staging copy first and check your pages afterwards. Every change is backed up and can be rolled back.</p>
+                            <p class="description">We match Vimeo links in text, textarea, URL, oEmbed, and number fields. Nested fields (repeater, flexible content, groups) and options pages aren&rsquo;t covered yet.</p>
+                            <p>
+                                <label>
+                                    <input type="checkbox" id="livid-acf-bare-ids" />
+                                    Also match bare video IDs (plain numbers like <code>123456789</code>)
+                                </label>
+                                <br />
+                                <span class="description">Turn this on only if you store raw Vimeo IDs in fields. Numbers that don&rsquo;t match a video in your Livid library are ignored.</span>
+                            </p>
+                        </div>
+                    </div>
+                    <?php endif; ?>
+
                     <div class="livid-action-buttons">
                         <button type="button" class="button button-primary" id="livid-scan-btn">
                             Find Vimeo videos
@@ -218,6 +240,13 @@ final class Admin {
         if ( $this->get_active_run() ) {
             wp_send_json_error( [ 'message' => 'A move is already in progress. Wait for it to finish, or stop it first.' ], 409 );
         }
+
+        // ACF is an opt-in add-on to the main scan, ticked in the UI.
+        $acf_fields = self::read_request_string( 'acf_fields' ) === '1'
+            && function_exists( 'acf_get_field_groups' );
+        $bare_ids   = self::read_request_string( 'bare_ids' ) === '1';
+        update_option( \Livid\Migration\Strategies\Acf_Field_Strategy::OPTION_ACF_ENABLED, $acf_fields ? 1 : 0 );
+        update_option( \Livid\Migration\Strategies\Acf_Field_Strategy::OPTION_BARE_IDS, ( $acf_fields && $bare_ids ) ? 1 : 0 );
 
         $run_id = wp_generate_uuid4();
         update_option( 'livid_active_run_id', $run_id );

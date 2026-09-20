@@ -42,7 +42,9 @@ jQuery(document).ready(function ($) {
 
         $.post(livid_admin.ajax_url, {
             action: 'livid_start_scan',
-            nonce: livid_admin.nonce
+            nonce: livid_admin.nonce,
+            acf_fields: $('#livid-acf-fields').is(':checked') ? '1' : '0',
+            bare_ids: $('#livid-acf-bare-ids').is(':checked') ? '1' : '0'
         })
         .done(function (response) {
             if (response.success) {
@@ -60,6 +62,13 @@ jQuery(document).ready(function ($) {
             hideLoading();
             showError('We couldn\'t reach the site. Check your connection and try again.');
         });
+    });
+
+    $('#livid-acf-fields').on('change', function () {
+        $('#livid-acf-warning').toggle(this.checked);
+        if (!this.checked) {
+            $('#livid-acf-bare-ids').prop('checked', false);
+        }
     });
 
     $rescanBtn.on('click', function () {

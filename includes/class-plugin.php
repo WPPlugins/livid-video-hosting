@@ -21,6 +21,7 @@ use Livid\Migration\Strategies\Elementor_Strategy;
 use Livid\Migration\Strategies\Wpbakery_Strategy;
 use Livid\Migration\Strategies\Bricks_Strategy;
 use Livid\Migration\Strategies\Learndash_Video_Strategy;
+use Livid\Migration\Strategies\Acf_Field_Strategy;
 
 final class Plugin {
 
@@ -106,6 +107,7 @@ final class Plugin {
         $this->strategies->register( new Wpbakery_Strategy() );
         $this->strategies->register( new Bricks_Strategy() );
         $this->strategies->register( new Learndash_Video_Strategy() );
+        $this->strategies->register( new Acf_Field_Strategy() );
 
         do_action( 'livid_register_migration_strategies', $this->strategies );
     }

@@ -1,6 +1,7 @@
 <?php
 return array(
     'dependencies' => array(
+        'wp-api-fetch',
         'wp-blocks',
         'wp-block-editor',
         'wp-components',
@@ -8,5 +9,5 @@ return array(
         'wp-i18n',
         'wp-server-side-render',
     ),
-    'version'      => '1.0.0',
+    'version'      => '1.8.0',
 );

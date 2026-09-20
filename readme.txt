@@ -3,7 +3,7 @@ Tags: video, embed, vimeo, livid, migration
 Requires at least: 6.5
 Tested up to: 6.9
 Requires PHP: 7.4
-Stable tag: 1.7.0
+Stable tag: 1.8.0
 License: MIT
 License URI: https://opensource.org/licenses/MIT
 
@@ -80,6 +80,10 @@ This plugin registers Livid as an oEmbed provider in WordPress. When a Livid vid
 Both interactions are in line with Livid's [terms of service](https://support.livid.com/article/18-livid-terms-of-service) and [privacy policy](https://support.livid.com/article/17-livid-privacy-policy).
 
 == Changelog ==
+
+= 1.8.0 =
+* Migrate Vimeo videos stored in Advanced Custom Fields. Tick "also check ACF custom fields" when moving from Vimeo to include links found in text, textarea, URL, oEmbed, and number fields, with an optional mode for matching plain video IDs. Every change is backed up so it can be rolled back.
+* Livid video embeds now preview as the video in the block editor on WordPress.com-hosted sites, matching how they already display on the published page.
 
 = 1.7.0 =
 * Add LearnDash video progression support for Livid embeds, including bulk replacement of lesson and topic Vimeo progression URLs through the existing Livid migration flow. Preserve Vimeo-compatible resume, focus-pause, replay, and completion behavior for LearnDash and Video Resume for LearnDash, including bounded resume-seek recovery and reliable completion at the playback endpoint.

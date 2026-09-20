@@ -5,6 +5,7 @@ namespace Livid\Migration\Jobs;
 defined( 'ABSPATH' ) || exit;
 
 use Livid\Migration\Scanner;
+use Livid\Migration\Strategies\Acf_Field_Strategy;
 use Livid\Migration\Strategies\Wpbakery_Strategy;
 
 final class Scan_Job {
@@ -83,6 +84,29 @@ final class Scan_Job {
         }
         $meta_placeholders = implode( ', ', array_fill( 0, count( $meta_keys ), '%s' ) );
 
+        // Bare numeric video IDs (opt-in ACF matching) carry no "vimeo" marker,
+        // so they get a targeted numeric-REGEXP sweep over just those meta keys
+        // — far cheaper than scanning every post of the relevant post types.
+        $numeric_keys  = $this->scanner->numeric_meta_source_keys();
+        $numeric_union = '';
+        $numeric_args  = [];
+        if ( ! empty( $numeric_keys ) ) {
+            $numeric_placeholders = implode( ', ', array_fill( 0, count( $numeric_keys ), '%s' ) );
+            $numeric_union        = "
+                    UNION
+                    SELECT p.ID FROM {$wpdb->posts} p
+                    INNER JOIN {$wpdb->postmeta} pm ON pm.post_id = p.ID
+                    WHERE pm.meta_key IN ({$numeric_placeholders})
+                      AND pm.meta_value REGEXP %s
+                      AND p.post_type IN ({$placeholders})
+                      AND p.post_status IN ('publish','future','draft','pending','private')";
+            $numeric_args = array_merge(
+                $numeric_keys,
+                [ '^' . Acf_Field_Strategy::NUMERIC_ID_PATTERN . '$' ],
+                array_values( $include_types )
+            );
+        }
+
         // API-backed sources such as LearnDash settings cannot be located by
         // searching a known database column. Their strategies opt into a
         // broad, post-type-scoped candidate branch instead.
@@ -107,6 +131,7 @@ final class Scan_Job {
             $meta_keys,
             [ '%vimeo%' ],
             array_values( $include_types ),
+            $numeric_args,
             $candidate_types,
             [ self::BATCH_SIZE, $offset ]
         );
@@ -139,6 +164,7 @@ final class Scan_Job {
                       AND pm.meta_value LIKE %s
                       AND p.post_type IN ({$placeholders})
                       AND p.post_status IN ('publish','future','draft','pending','private')
+                    {$numeric_union}
                     {$candidate_union}
                 ) AS candidates
                 ORDER BY ID
