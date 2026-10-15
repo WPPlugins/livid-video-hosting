@@ -31,7 +31,18 @@ final class Scan_Job {
     public function schedule( string $run_id ): void {
         update_option( "livid_run_{$run_id}_status", 'scanning' );
         Scan_Results::reset( $run_id );
-        update_option( "livid_scan_{$run_id}_warnings", [] );
+        $warnings = [ 'coverage' => 'Albums, showcases, plugin gallery tables, and unregistered post types require manual review. Download diagnostics before retiring your Vimeo account.' ];
+        $plugins = (array) get_option( 'active_plugins', [] );
+        if ( function_exists( 'is_multisite' ) && is_multisite() ) {
+            $plugins = array_merge( $plugins, array_keys( (array) get_site_option( 'active_sitewide_plugins', [] ) ) );
+        }
+        if ( stripos( implode( ' ', $plugins ), 'vimeography' ) !== false ) {
+            $warnings['vimeography'] = 'Vimeography galleries store Vimeo sources in separate tables and are not migrated. Rebuild these galleries before closing your Vimeo account.';
+        }
+        if ( defined( 'DISABLE_WP_CRON' ) && DISABLE_WP_CRON ) {
+            $warnings['cron'] = 'WP-Cron is disabled. Migration needs a working external cron or Action Scheduler runner; check Tools > Scheduled Actions if progress stops.';
+        }
+        update_option( "livid_scan_{$run_id}_warnings", $warnings );
 
         \as_enqueue_async_action(
             self::HOOK,
@@ -66,7 +77,7 @@ final class Scan_Job {
         // links) plus the phase-aligned base64 markers, so WPBakery raw-HTML blocks —
         // whose base64 payload never contains the literal "vimeo" — become candidates.
         $content_like  = array_merge(
-            [ '%vimeo%' ],
+            [ '%vimeo%', '%elementor-action%' ],
             array_map(
                 static function ( $marker ) {
                     return '%' . $marker . '%';
@@ -130,7 +141,7 @@ final class Scan_Job {
             $content_like,
             array_values( $include_types ),
             $meta_keys,
-            [ '%vimeo%' ],
+            [ '%vimeo%', '%elementor-action%' ],
             array_values( $include_types ),
             $numeric_args,
             $candidate_types,
@@ -162,7 +173,7 @@ final class Scan_Job {
                     SELECT p.ID FROM {$wpdb->posts} p
                     INNER JOIN {$wpdb->postmeta} pm ON pm.post_id = p.ID
                     WHERE pm.meta_key IN ({$meta_placeholders})
-                      AND pm.meta_value LIKE %s
+                      AND ( pm.meta_value LIKE %s OR pm.meta_value LIKE %s )
                       AND p.post_type IN ({$placeholders})
                       AND p.post_status IN ('publish','future','draft','pending','private')
                     {$numeric_union}
@@ -188,6 +199,9 @@ final class Scan_Job {
                 $batch_matches[] = $match->to_array();
                 if ( $this->scanner->source_for_type( $match->get_type() ) === 'post_content' ) {
                     $has_revisioned_match = true;
+                }
+                if ( $match->get_type() === 'anchor' || ( $match->get_locator()['kind'] ?? '' ) === 'anchor' ) {
+                    $warnings['links'] = 'Video links will open Livid watch pages. Elementor video lightboxes on these links will be disabled.';
                 }
                 if ( $match->get_type() === 'learndash_video' ) {
                     $warnings['learndash_resume'] = 'LearnDash playback positions are tied to the video URL and will reset for videos you replace. Existing lesson and course completion records are not changed.';

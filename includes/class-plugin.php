@@ -20,6 +20,7 @@ use Livid\Migration\Strategies\Bare_Url_Strategy;
 use Livid\Migration\Strategies\Wp_Embed_Shortcode_Strategy;
 use Livid\Migration\Strategies\Vimeo_Shortcode_Strategy;
 use Livid\Migration\Strategies\Elementor_Strategy;
+use Livid\Migration\Strategies\Anchor_Strategy;
 use Livid\Migration\Strategies\Wpbakery_Strategy;
 use Livid\Migration\Strategies\Bricks_Strategy;
 use Livid\Migration\Strategies\Learndash_Video_Strategy;
@@ -111,6 +112,7 @@ final class Plugin {
 
     private function register_strategies(): void {
         $this->strategies->register( new Iframe_Strategy() );
+        $this->strategies->register( new Anchor_Strategy() );
         $this->strategies->register( new Gutenberg_Embed_Strategy() );
         $this->strategies->register( new Bare_Url_Strategy() );
         $this->strategies->register( new Wp_Embed_Shortcode_Strategy() );

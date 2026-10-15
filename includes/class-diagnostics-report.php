@@ -70,12 +70,13 @@ final class Diagnostics_Report {
 		return [
 			'_about'              => self::about(),
 			'meta'                => [
-				'report_version'   => 2,
+				'report_version'   => 3,
 				'generated_at_gmt' => gmdate( 'c' ),
 				'plugin_version'   => defined( 'LIVID_VERSION' ) ? LIVID_VERSION : 'unknown',
 				'needle'           => self::NEEDLE,
 			],
 			'environment'         => $this->environment(),
+			'plugin_health'       => $this->plugin_health(),
 			'migration_coverage'  => $this->migration_coverage(),
 			'database_sweep'      => $sweep,
 			'wp_content_breakdown' => $breakdown,
@@ -94,6 +95,7 @@ final class Diagnostics_Report {
 			'what_this_is'   => 'A read-only diagnostic for the Livid plugin. It locates every reference to "vimeo" across this site so support can see which videos the Vimeo→Livid migration is and isn\'t finding.',
 			'what_we_collect' => [
 				'WordPress / PHP versions, active theme, and the list of active plugin slugs.',
+				'Local pickup HTTP status and outcome, cron configuration, and Livid Action Scheduler counts and failed action IDs. No remote library or token check is performed.',
 				'The names of database tables and columns that contain the text "vimeo", with a count of matching rows.',
 				'Short, single-line excerpts (~160 characters) of the text immediately around each "vimeo" match, so we can recognise the embed format.',
 				'For posts the migration would miss: the post ID, type, status, and which field the Vimeo reference is in.',
@@ -109,6 +111,39 @@ final class Diagnostics_Report {
 			'safe_to_run'    => 'This only reads from the database. It makes no changes to your site, posts, or settings.',
 		];
 	}
+
+    /** Read-only, local evidence: no remote token probe or library download. */
+    private function plugin_health(): array {
+        $health = [
+            'wp_cron_disabled' => defined( 'DISABLE_WP_CRON' ) && DISABLE_WP_CRON,
+            'connection' => get_option( 'livid_last_pickup_health', null ),
+            'token_validity' => 'unknown: pickup tokens are single-session credentials, not persistent account tokens',
+            'library_count' => null,
+            'library_note' => 'The library picker runs in Livid. WordPress exchanges paginated manifests and does not fetch the library.',
+            'queue' => null,
+            'manual_review' => 'Albums, showcases, Vimeography tables and unregistered post types are not automatically migrated. Review database_sweep and migration_gap before retiring Vimeo.',
+        ];
+        if ( ! class_exists( '\ActionScheduler_Store' ) ) { return $health; }
+        try {
+            $store = \ActionScheduler_Store::instance();
+            $health['queue'] = [];
+            foreach ( [ 'livid_scan_batch', 'livid_migrate_embed', 'livid_v2_schedule_transfer' ] as $hook ) {
+                $counts = [];
+                foreach ( [ 'pending', 'in-progress', 'failed', 'complete', 'canceled' ] as $status ) {
+                    $counts[ $status ] = (int) $store->query_actions( [ 'hook' => $hook, 'status' => $status ], 'count' );
+                }
+                $oldest = $store->query_actions( [ 'hook' => $hook, 'status' => 'pending', 'per_page' => 1, 'orderby' => 'date', 'order' => 'ASC' ] );
+                $counts['oldest_pending_gmt'] = $oldest ? $store->get_date( reset( $oldest ) )->format( 'c' ) : null;
+                $failed = $store->query_actions( [ 'hook' => $hook, 'status' => 'failed', 'per_page' => 1, 'orderby' => 'modified', 'order' => 'DESC' ] );
+                $counts['last_failed_action_id'] = $failed ? (int) reset( $failed ) : null;
+                $counts['error_log_note'] = 'Inspect the failed action in Tools > Scheduled Actions for its error. Raw logs are omitted because they can contain credentials.';
+                $health['queue'][ $hook ] = $counts;
+            }
+        } catch ( \Throwable $e ) {
+            $health['queue_error'] = 'Action Scheduler could not be queried. Check Tools > Scheduled Actions.';
+        }
+        return $health;
+    }
 
 	// ── Environment ───────────────────────────────────────────────────────
 
@@ -161,6 +196,7 @@ final class Diagnostics_Report {
 		$haystack .= ' ' . strtolower( ( $theme['stylesheet'] ?? '' ) . ' ' . ( $theme['template'] ?? '' ) . ' ' . ( $theme['name'] ?? '' ) );
 
 		$signatures = [
+			'Vimeography'      => [ 'vimeography' ],
 			'Elementor'        => [ 'elementor/' ],
 			'Elementor Pro'    => [ 'elementor-pro/' ],
 			'LearnPress'       => [ 'learnpress/' ],
@@ -194,7 +230,9 @@ final class Diagnostics_Report {
 	private function migration_coverage(): array {
 		$sources = [];
 		foreach ( $this->strategies->all() as $strategy ) {
-			$sources[] = $strategy->get_source();
+			if ( Scanner::source_is_available( $strategy->get_source() ) ) {
+				$sources[] = $strategy->get_source();
+			}
 		}
 		$sources = array_values( array_unique( $sources ) );
 
@@ -950,8 +988,7 @@ final class Diagnostics_Report {
 
 		// Unescape JSON-style slashes so URLs inside _elementor_data blobs match.
 		$unescaped = str_replace( '\\/', '/', $value );
-		preg_match_all( '#https?://[^\s"\'<>\\\\]*vimeo[^\s"\'<>\\\\]*#i', $unescaped, $um );
-		$urls = array_values( array_unique( $um[0] ) );
+		$urls = \Livid\Migration\Vimeo_Url_Parser::urls_in_text( $unescaped );
 
 		return [
 			'is_json'           => $is_json,

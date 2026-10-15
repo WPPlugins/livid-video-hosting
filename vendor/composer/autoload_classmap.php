@@ -37,6 +37,7 @@ return array(
     'Livid\\Migration\\Scanner' => $baseDir . '/includes/migration/class-scanner.php',
     'Livid\\Migration\\Selection_Processor' => $baseDir . '/includes/migration/class-selection-processor.php',
     'Livid\\Migration\\Strategies\\Acf_Field_Strategy' => $baseDir . '/includes/migration/strategies/class-acf-field-strategy.php',
+    'Livid\\Migration\\Strategies\\Anchor_Strategy' => $baseDir . '/includes/migration/strategies/class-anchor-strategy.php',
     'Livid\\Migration\\Strategies\\Bare_Url_Strategy' => $baseDir . '/includes/migration/strategies/class-bare-url-strategy.php',
     'Livid\\Migration\\Strategies\\Bricks_Strategy' => $baseDir . '/includes/migration/strategies/class-bricks-strategy.php',
     'Livid\\Migration\\Strategies\\Candidate_Post_Types_Interface' => $baseDir . '/includes/migration/strategies/interface-candidate-post-types.php',

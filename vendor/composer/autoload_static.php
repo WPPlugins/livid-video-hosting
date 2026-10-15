@@ -38,6 +38,7 @@ class ComposerStaticInit7cb77b64f664b4e96d1589ce272d8c5d
         'Livid\\Migration\\Scanner' => __DIR__ . '/../..' . '/includes/migration/class-scanner.php',
         'Livid\\Migration\\Selection_Processor' => __DIR__ . '/../..' . '/includes/migration/class-selection-processor.php',
         'Livid\\Migration\\Strategies\\Acf_Field_Strategy' => __DIR__ . '/../..' . '/includes/migration/strategies/class-acf-field-strategy.php',
+        'Livid\\Migration\\Strategies\\Anchor_Strategy' => __DIR__ . '/../..' . '/includes/migration/strategies/class-anchor-strategy.php',
         'Livid\\Migration\\Strategies\\Bare_Url_Strategy' => __DIR__ . '/../..' . '/includes/migration/strategies/class-bare-url-strategy.php',
         'Livid\\Migration\\Strategies\\Bricks_Strategy' => __DIR__ . '/../..' . '/includes/migration/strategies/class-bricks-strategy.php',
         'Livid\\Migration\\Strategies\\Candidate_Post_Types_Interface' => __DIR__ . '/../..' . '/includes/migration/strategies/interface-candidate-post-types.php',

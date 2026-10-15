@@ -10,6 +10,8 @@ final class Vimeo_Url_Parser {
      * Supported patterns:
      *   https://vimeo.com/123456789
      *   https://www.vimeo.com/123456789
+     *   //player.vimeo.com/video/123456789
+     *   //vimeo.com/123456789
      *   http://vimeo.com/123456789
      *   https://player.vimeo.com/video/123456789
      *   https://vimeo.com/channels/staffpicks/123456789
@@ -19,7 +21,7 @@ final class Vimeo_Url_Parser {
      */
     private const PATTERN = '{
         ^                                   # start of URL
-        https?://                          # scheme
+        (?:https?:)?//                     # explicit or protocol-relative scheme
         (?:www\.)?                         # optional www
         (?:
             player\.vimeo\.com/video/      # player embed URL
@@ -42,20 +44,12 @@ final class Vimeo_Url_Parser {
         $
     }xi';
 
-    /**
-     * Loose, UNANCHORED search for a Vimeo video ID anywhere inside a string.
-     *
-     * Unlike extract_id(), this does not require the whole string to be a clean
-     * URL — it finds the ID inside a pasted <iframe> embed, an attribute, or
-     * surrounding markup. This mirrors how Elementor's own Video widget greps
-     * the ID out of whatever you type into its URL field, which is why embeds
-     * stored as raw iframes still render there.
-     */
-    private const FIND_PATTERN = '{
-        (?:player\.)?vimeo\.com/      # vimeo host (player. optional)
-        (?:[^/\s"\'<>]+/)*?           # lazily skip path segments (video/, channels/…)
-        (\d+)                         # (1) the numeric video ID
-    }xi';
+    /** Extract host-bounded URLs, including collections for diagnostics. */
+    public static function urls_in_text( string $text ): array {
+        $text = str_replace( '\\/', '/', $text );
+        preg_match_all( '~(?<![a-z0-9_./:?&%-])(?:(?:https?:)?//)?(?:www\.)?(?:player\.)?vimeo\.com/[^\s"\'<>\\\\]*~i', $text, $matches );
+        return array_values( array_unique( $matches[0] ) );
+    }
 
     public static function extract_id( string $url ): ?string {
         $url = trim( $url );
@@ -66,8 +60,13 @@ final class Vimeo_Url_Parser {
     }
 
     public static function find_id_in_text( string $text ): ?string {
-        if ( preg_match( self::FIND_PATTERN, $text, $m ) ) {
-            return $m[1];
+        foreach ( self::urls_in_text( $text ) as $url ) {
+            // Elementor also accepts a host/path pasted without a scheme.
+            $candidate = preg_match( '~^(?:www\.)?(?:player\.)?vimeo\.com/~i', $url ) ? 'https://' . $url : $url;
+            $id = self::extract_id( html_entity_decode( $candidate, ENT_QUOTES, 'UTF-8' ) );
+            if ( $id !== null ) {
+                return $id;
+            }
         }
         return null;
     }

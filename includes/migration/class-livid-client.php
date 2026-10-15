@@ -28,12 +28,15 @@ final class Livid_Client {
         ] );
 
         if ( is_wp_error( $response ) ) {
+            $this->record_health( 0, 'network_error' );
             throw new Pickup_Exception(
                 esc_html( 'Network error: ' . $response->get_error_message() )
             );
         }
 
         $code = (int) wp_remote_retrieve_response_code( $response );
+
+        $this->record_health( $code, 'http_response' );
 
         if ( $code === 401 ) {
             throw new Pickup_Exception( 'Pickup token invalid or expired', 401 );
@@ -54,9 +57,17 @@ final class Livid_Client {
             || ( $body['sessionId'] ?? '' ) !== $session_id
             || ( $body['sourcePlatform'] ?? '' ) !== 'wordpress'
         ) {
-            throw new Pickup_Exception( 'Malformed pickup response' );
+            $this->record_health( $code, 'invalid_response' );
+            throw new Pickup_Exception( 'Malformed pickup response (HTTP ' . $code . ')' );
         }
 
+        $this->record_health( $code, 'selection_received' );
         return $body;
+    }
+
+    private function record_health( int $status, string $outcome ): void {
+        update_option( 'livid_last_pickup_health', [
+            'checked_at_gmt' => gmdate( 'c' ), 'http_status' => $status, 'outcome' => $outcome,
+        ], false );
     }
 }

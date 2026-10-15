@@ -21,13 +21,13 @@ use Livid\Migration\Vimeo_Url_Parser;
 final class Bare_Url_Strategy implements Strategy_Interface {
 
     /** A URL that is the only thing on its line. */
-    private const URL_LINE_PATTERN = '{^\s*(https?://[^\s<>"\']+)\s*$}m';
+    private const URL_LINE_PATTERN = '{^\s*((?:https?:)?//[^\s<>"\']+)\s*$}m';
 
     /** <p>URL</p> where the URL is the sole content. */
-    private const URL_IN_P_PATTERN = '{<p[^>]*>\s*(https?://[^\s<>"\']+)\s*</p>}i';
+    private const URL_IN_P_PATTERN = '{<p[^>]*>\s*((?:https?:)?//[^\s<>"\']+)\s*</p>}i';
 
     /** A whole string that is nothing but a URL. */
-    private const URL_ONLY_PATTERN = '{^https?://[^\s<>"\']+$}';
+    private const URL_ONLY_PATTERN = '{^(?:https?:)?//[^\s<>"\']+$}';
 
     public function get_type(): string {
         return 'bare_url';
@@ -158,6 +158,11 @@ final class Bare_Url_Strategy implements Strategy_Interface {
                 continue;
             }
 
+            // A linked URL belongs to Anchor_Strategy, not to auto-embed.
+            $tags = new \WP_HTML_Tag_Processor( $inner_html );
+            if ( $tags->next_tag( 'a' ) ) {
+                continue;
+            }
             $inner = trim( wp_strip_all_tags( $inner_html ) );
             if ( $inner === '' || ! preg_match( self::URL_ONLY_PATTERN, $inner ) ) {
                 continue;

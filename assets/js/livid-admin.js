@@ -416,10 +416,10 @@ jQuery(document).ready(function ($) {
             }
             openV2Popup(response.data);
         })
-        .fail(function () {
+        .fail(function (xhr, textStatus) {
             hideLoading();
             $scanResults.show();
-            showError('We couldn\'t open the next step. Check your connection and try again.');
+            showError(requestError(xhr, textStatus));
         });
     }
 
@@ -541,13 +541,13 @@ jQuery(document).ready(function ($) {
                 items: response.data.items
             });
         })
-        .fail(function () {
+        .fail(function (xhr, textStatus) {
             if (!v2) return;
             if (attempt < 3) {
                 setTimeout(function () { serveV2ManifestPage(request, attempt + 1); }, 2000 * (attempt + 1));
                 return;
             }
-            showError('We couldn\'t reach the site to prepare page ' + (request.page + 1) + '. Check your connection; Livid will wait.');
+            showError('Could not prepare page ' + (request.page + 1) + ': ' + requestError(xhr, textStatus));
         });
     }
 
@@ -697,7 +697,7 @@ jQuery(document).ready(function ($) {
             showLoading('Opening Livid…' + batchLabel(pageInfo.page));
             openPopupAndCoordinate(response.data.manifest, false, pageInfo);
         })
-        .fail(function () {
+        .fail(function (xhr, textStatus) {
             flowActive = false;
             hideLoading();
             closePopup();
@@ -706,7 +706,7 @@ jQuery(document).ready(function ($) {
             } else {
                 $scanResults.show();
             }
-            showError('We couldn\'t open the next step. Check your connection and try again.');
+            showError(requestError(xhr, textStatus));
         });
     }
 
@@ -777,7 +777,7 @@ jQuery(document).ready(function ($) {
                 } else if ( ! isResume ) {
                     $scanResults.show();
                 }
-                showError(err.message || 'Something went wrong. Try again.');
+                showError(requestError(err));
             });
     }
 
@@ -894,9 +894,7 @@ jQuery(document).ready(function ($) {
             } else {
                 $scanResults.show();
             }
-            var response = xhr && xhr.responseJSON;
-            var message = response && response.data && response.data.message;
-            showError(message || 'We couldn\'t finish. Check your connection and try again.');
+            showError(requestError(xhr));
         });
     }
 
@@ -1026,6 +1024,26 @@ jQuery(document).ready(function ($) {
 
     function hideLoading() {
         $loading.hide();
+    }
+
+    // Never display raw response HTML: it may contain PHP warnings or secrets.
+    function requestError(error, textStatus) {
+        error = error || {};
+        var data = error.responseJSON && error.responseJSON.data;
+        var message = data && data.message;
+        var code = data && data.code;
+        var status = typeof error.status === 'number' ? error.status : null;
+        if (!message && status === 403) {
+            message = 'Access was denied. Refresh this page to renew your session and confirm your account has administrator access.';
+        }
+        if (!message && (textStatus === 'parsererror' || (status !== null && status >= 200 && status < 300))) {
+            message = 'The site returned an invalid JSON response. Check the WordPress PHP error log for plugin warnings.';
+        }
+        if (!message && status === 0) {
+            message = 'The request could not reach the site or timed out. Check your connection and try again.';
+        }
+        message = message || error.message || 'The migration request failed. Check the server error log and try again.';
+        return message + (status !== null ? ' (HTTP ' + status + (code ? ', ' + code : '') + ')' : (code ? ' (' + code + ')' : ''));
     }
 
     function showError(text) {

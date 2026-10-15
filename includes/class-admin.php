@@ -570,7 +570,7 @@ final class Admin {
                     'code'    => 'session_expired',
                 ], 410 );
             }
-            wp_send_json_error( [ 'message' => $e->getMessage() ], 500 );
+            wp_send_json_error( [ 'message' => $e->getMessage(), 'code' => 'pickup_failed', 'upstream_status' => $code ], 502 );
         }
 
         $result = $this->selection_processor->process(

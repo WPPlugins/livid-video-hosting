@@ -1,5 +1,11 @@
 # @livid/vimeo-migrator-wordpress
 
+## 2.0.1
+
+### Patch Changes
+
+- 3699483: Fix legacy Vimeo detection for protocol-relative URLs, plain links, and Elementor video widgets with missing or incorrect video types. Migrate Elementor backgrounds and HTML-widget lightbox links, converting unsupported video lightboxes to Livid watch-page links. Preserve HTTP status and server error codes in migration notices. Add diagnostics v3 with local pickup and queue health, plus warnings about Vimeography, collections, and disabled cron.
+
 ## 2.0.0
 
 ### Major Changes

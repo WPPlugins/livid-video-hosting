@@ -11,9 +11,11 @@ use Livid\Migration\Vimeo_Url_Parser;
 /**
  * Migrates Vimeo embeds inside Elementor's _elementor_data JSON tree.
  *
- * Handles three widget shapes:
+ * Handles video widgets, backgrounds, and links/iframes in HTML or text widgets.
  *
- *   - video        — Elementor's built-in Video widget set to Vimeo.
+ * Widget shapes:
+ *
+ *   - video        — Elementor's built-in Video widget with a non-default Vimeo URL.
  *                    Rewrite: convert the widget to livid-video and remap settings.
  *
  *   - html         — Raw HTML widget containing one or more Vimeo iframes.
@@ -98,9 +100,11 @@ final class Elementor_Strategy implements Strategy_Interface {
                 [
                     'widget_id'    => $unit['widget_id'],
                     'widget_type'  => $unit['widget_type'],
-                    'iframe_index' => $unit['iframe_index'],
+                    'iframe_index' => $unit['iframe_index'] ?? 0,
+                    'kind'         => $unit['kind'],
+                    'nested_match' => $unit['nested_match'] ?? null,
                 ] + Unit_Locator::fields( $unit['src'], $fingerprints ),
-                [ 'label' => sprintf( 'Elementor %s widget iframe (video %s)', $unit['widget_type'], $vimeo_id ) ]
+                [ 'label' => sprintf( 'Elementor %s (video %s)', $unit['kind'], $vimeo_id ) ]
             );
         }
 
@@ -124,10 +128,26 @@ final class Elementor_Strategy implements Strategy_Interface {
             throw new Rewrite_Exception( 'Missing widget_id/widget_type in locator' );
         }
 
+        if ( ( $locator['kind'] ?? '' ) === 'anchor' && is_array( $locator['nested_match'] ?? null ) ) {
+            $found = false;
+            self::walk_mutable( $tree, function ( array &$node ) use ( $widget_id, $widget_typ, $locator, $context, &$found ) {
+                if ( ( $node['id'] ?? '' ) !== $widget_id || ( $node['widgetType'] ?? '' ) !== $widget_typ ) { return; }
+                $setting = $widget_typ === 'html' ? 'html' : 'editor';
+                $node['settings'][ $setting ] = ( new Anchor_Strategy() )->rewrite(
+                    (string) ( $node['settings'][ $setting ] ?? '' ), Embed_Match::from_array( $locator['nested_match'] ), $context );
+                $found = true;
+            } );
+            if ( ! $found ) { throw new Rewrite_Exception( 'The Elementor link widget no longer exists. Run a new search.' ); }
+            return self::encode( $tree );
+        }
+
         $units = self::units( $tree );
-        $key   = $widget_typ === 'video'
-            ? $widget_id
-            : $widget_id . ':' . (int) ( $locator['iframe_index'] ?? 0 );
+        $kind = $locator['kind'] ?? 'iframe';
+        if ( $kind === 'background' ) {
+            $key = $widget_id . ':background';
+        } else {
+            $key = $widget_typ === 'video' ? $widget_id : $widget_id . ':' . (int) ( $locator['iframe_index'] ?? 0 );
+        }
 
         $target = Unit_Locator::resolve(
             $locator,
@@ -139,7 +159,9 @@ final class Elementor_Strategy implements Strategy_Interface {
                     return $unit['widget_type'] === self::LIVID_WIDGET_TYPE
                         && Unit_Locator::is_watch_replacement( $unit['livid_url'], $context );
                 }
-                return Unit_Locator::is_player_replacement( $unit['src'], $context );
+                return $unit['kind'] === 'iframe'
+                    ? Unit_Locator::is_player_replacement( $unit['src'], $context )
+                    : Unit_Locator::is_watch_replacement( $unit['src'], $context );
             }
         );
         if ( $target === null ) {
@@ -149,12 +171,18 @@ final class Elementor_Strategy implements Strategy_Interface {
         $unit    = $units[ $target ];
         $changed = false;
         self::walk_mutable( $tree, function ( array &$node ) use ( $unit, $context, &$changed ) {
-            if ( $changed || ( $node['id'] ?? '' ) !== $unit['widget_id'] || ( $node['elType'] ?? '' ) !== 'widget' ) {
+            if ( $changed || ( $node['id'] ?? '' ) !== $unit['widget_id'] ) {
                 return;
             }
 
             if ( $unit['kind'] === 'video' ) {
                 $node    = self::rewrite_video_widget( $node, $context );
+                $changed = true;
+                return;
+            }
+
+            if ( $unit['kind'] === 'background' ) {
+                $node['settings']['background_video_link'] = $context->get_livid_url();
                 $changed = true;
                 return;
             }
@@ -185,15 +213,20 @@ final class Elementor_Strategy implements Strategy_Interface {
     private static function units( array $tree ): array {
         $units = [];
         self::walk( $tree, function ( array $node ) use ( &$units ) {
-            if ( ( $node['elType'] ?? '' ) !== 'widget' ) {
-                return;
-            }
             $widget_type = (string) ( $node['widgetType'] ?? '' );
             $widget_id   = $node['id'] ?? '';
             $settings    = $node['settings'] ?? [];
             if ( ! is_string( $widget_id ) || $widget_id === '' || ! is_array( $settings ) ) {
                 return;
             }
+
+            if ( ( $settings['background_background'] ?? '' ) === 'video' && is_string( $settings['background_video_link'] ?? null ) ) {
+                $units[ $widget_id . ':background' ] = [
+                    'kind' => 'background', 'widget_id' => $widget_id, 'widget_type' => $widget_type,
+                    'src' => $settings['background_video_link'], 'text' => null,
+                ];
+            }
+            if ( ( $node['elType'] ?? '' ) !== 'widget' ) { return; }
 
             if ( $widget_type === 'video' || $widget_type === self::LIVID_WIDGET_TYPE ) {
                 $found = $widget_type === 'video' ? self::scan_video_widget( $settings ) : null;
@@ -217,6 +250,15 @@ final class Elementor_Strategy implements Strategy_Interface {
                     : (string) ( $settings['editor'] ?? '' );
                 if ( $html === '' ) {
                     return;
+                }
+                foreach ( ( new Anchor_Strategy() )->scan( 0, $html ) as $link ) {
+                    $link_locator = $link->get_locator();
+                    $idx = $link_locator['anchor_index'];
+                    $units[ $widget_id . ':anchor:' . $idx ] = [
+                        'kind' => 'anchor', 'widget_id' => $widget_id, 'widget_type' => $widget_type,
+                        'iframe_index' => $idx, 'src' => $link_locator['fingerprint'], 'text' => null,
+                        'nested_match' => $link->to_array(),
+                    ];
                 }
                 $processor = new \WP_HTML_Tag_Processor( $html );
                 $idx       = 0;
@@ -250,14 +292,13 @@ final class Elementor_Strategy implements Strategy_Interface {
      *      (people paste Vimeo's embed code instead of the share URL; Elementor
      *      greps the ID out of it and renders it, so we must too). An explicit
      *      player.vimeo.com iframe is unambiguous regardless of video_type.
-     *   2. video_type=vimeo with a clean vimeo_url (the standard case).
+     *   2. A non-default vimeo_url, including legacy missing/mislabelled video_type.
      *   3. The untouched default placeholder — ignored, so YouTube/Dailymotion
      *      widgets carrying the stock vimeo_url aren't migrated by mistake.
      *
      * @return array{vimeo_id:string, field:string, text:string}|null
      */
     private static function scan_video_widget( array $settings ): ?array {
-        $video_type = (string) ( $settings['video_type'] ?? '' );
         $vimeo_url  = (string) ( $settings['vimeo_url'] ?? '' );
         $youtube_url = (string) ( $settings['youtube_url'] ?? '' );
 
@@ -272,8 +313,8 @@ final class Elementor_Strategy implements Strategy_Interface {
             }
         }
 
-        // 2. A Vimeo-typed widget: read vimeo_url, skipping the stock default.
-        if ( $video_type === 'vimeo' && $vimeo_url !== '' ) {
+        // 2. Legacy widgets may omit or mislabel video_type. Skip the stock default.
+        if ( $vimeo_url !== '' ) {
             $id = Vimeo_Url_Parser::find_id_in_text( $vimeo_url );
             if ( $id !== null && $id !== self::ELEMENTOR_DEFAULT_VIMEO_ID ) {
                 return [ 'vimeo_id' => $id, 'field' => 'vimeo_url', 'text' => $vimeo_url ];
