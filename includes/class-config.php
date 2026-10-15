@@ -70,4 +70,27 @@ final class Config {
     public static function popup_url(): string {
         return self::web_url() . '/x-site-migration';
     }
+
+    /**
+     * The V2 popup lives at its own route. Older Livid deployments may not
+     * serve it; the admin JS falls back to popup_url() only on an explicit
+     * restart by the user, never mid-transfer.
+     */
+    public static function popup_v2_url(): string {
+        return self::web_url() . '/x-site-migration-v2';
+    }
+
+    /**
+     * Persistent identifier for this plugin installation, generated once.
+     * Sent to Livid as siteIdentifier; it creates no durable state there.
+     */
+    public static function site_identifier(): string {
+        $id = get_option( 'livid_site_identifier' );
+        if ( ! is_string( $id ) || $id === '' ) {
+            $id = wp_generate_uuid4();
+            add_option( 'livid_site_identifier', $id, '', false );
+            $id = (string) get_option( 'livid_site_identifier', $id );
+        }
+        return $id;
+    }
 }

@@ -9,5 +9,5 @@ return array(
         'wp-i18n',
         'wp-server-side-render',
     ),
-    'version'      => '1.8.0',
+    'version'      => '1.9.1',
 );

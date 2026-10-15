@@ -4,7 +4,7 @@ namespace Livid\Migration\Strategies;
 
 use Livid\Migration\Embed_Match;
 use Livid\Migration\Rewrite_Context;
-use Livid\Migration\Rewrite_Exception;
+use Livid\Migration\Unit_Locator;
 use Livid\Migration\Vimeo_Url_Parser;
 
 final class Vimeo_Shortcode_Strategy implements Strategy_Interface {
@@ -18,7 +18,7 @@ final class Vimeo_Shortcode_Strategy implements Strategy_Interface {
      *   [vimeo url="https://vimeo.com/123456789"]
      *   [vimeo clip_id="123456789"]
      */
-    private const PATTERN = '/
+    public const PATTERN = '/
         \[vimeo
         \s+
         (?:
@@ -44,147 +44,19 @@ final class Vimeo_Shortcode_Strategy implements Strategy_Interface {
         return 'post_content';
     }
 
-    public function scan( int $post_id, string $post_content ): array {
-        if ( has_blocks( $post_content ) ) {
-            return $this->scan_block_content( $post_id, $post_content );
-        }
-        return $this->scan_classic_content( $post_id, $post_content );
-    }
-
-    public function rewrite(
-        string $post_content,
-        Embed_Match $match,
-        Rewrite_Context $context
-    ): string {
-        $locator = $match->get_locator();
-        $offset  = $locator['shortcode_offset'] ?? null;
-        $length  = $locator['shortcode_length'] ?? null;
-
-        if ( ! is_int( $offset ) || ! is_int( $length ) ) {
-            throw new Rewrite_Exception( 'Missing shortcode_offset/shortcode_length in locator' );
-        }
-
-        $existing = substr( $post_content, $offset, $length );
-
-        if ( stripos( $existing, '[vimeo' ) !== 0 && stripos( $existing, '<!-- wp:shortcode' ) !== 0 ) {
-            return $post_content;
-        }
-
-        $is_block  = ! empty( $locator['is_block'] );
-        $livid_url = $context->get_livid_url();
-        $dims      = self::extract_dimensions( $existing );
-
-        if ( $is_block || has_blocks( $post_content ) ) {
-            $replacement = self::build_embed_block( $livid_url, $dims );
-        } else {
-            $replacement = $livid_url;
-        }
-
-        return substr_replace( $post_content, $replacement, $offset, $length );
-    }
-
     /**
-     * Scan block content for [vimeo] shortcodes inside core/shortcode blocks
-     * or freeform (null) blocks.
+     * Units are every [vimeo] shortcode plus every form a migrated one takes:
+     * a core/embed block in block content, a standalone URL line in classic
+     * content. Counting the replacement forms keeps indexes stable after a
+     * sibling is migrated.
      */
-    private function scan_block_content( int $post_id, string $post_content ): array {
-        $blocks      = parse_blocks( $post_content );
-        $matches     = [];
-        $search_from = 0;
+    public function scan( int $post_id, string $post_content ): array {
+        $units        = self::units( $post_content );
+        $fingerprints = array_map( [ self::class, 'unit_fingerprint' ], $units );
+        $matches      = [];
 
-        foreach ( $blocks as $block ) {
-            $block_name = $block['blockName'];
-            $inner_html = $block['innerHTML'] ?? '';
-
-            if ( $block_name !== 'core/shortcode' && $block_name !== null ) {
-                if ( ! empty( $inner_html ) ) {
-                    $pos = strpos( $post_content, $inner_html, $search_from );
-                    if ( $pos !== false ) {
-                        $search_from = $pos + strlen( $inner_html );
-                    }
-                }
-                continue;
-            }
-
-            if ( ! preg_match( self::PATTERN, $inner_html, $m ) ) {
-                if ( ! empty( $inner_html ) ) {
-                    $pos = strpos( $post_content, $inner_html, $search_from );
-                    if ( $pos !== false ) {
-                        $search_from = $pos + strlen( $inner_html );
-                    }
-                }
-                continue;
-            }
-
-            $vimeo_id = $this->extract_vimeo_id_from_match( $m );
-            if ( $vimeo_id === null ) {
-                continue;
-            }
-
-            if ( $block_name === 'core/shortcode' ) {
-                $block_marker = '<!-- wp:shortcode -->';
-                $block_pos    = strpos( $post_content, $block_marker, $search_from );
-                if ( $block_pos === false ) {
-                    continue;
-                }
-                $end_marker = '<!-- /wp:shortcode -->';
-                $end_pos    = strpos( $post_content, $end_marker, $block_pos );
-                if ( $end_pos === false ) {
-                    continue;
-                }
-                $block_length = ( $end_pos + strlen( $end_marker ) ) - $block_pos;
-                $search_from  = $end_pos + strlen( $end_marker );
-
-                $matches[] = new Embed_Match(
-                    wp_generate_uuid4(),
-                    $post_id,
-                    $this->get_type(),
-                    $vimeo_id,
-                    [
-                        'shortcode_offset' => $block_pos,
-                        'shortcode_length' => $block_length,
-                        'is_block'         => true,
-                    ],
-                    [ 'label' => sprintf( '[vimeo] shortcode block (video %s)', $vimeo_id ) ]
-                );
-            } else {
-                $sc_pos = strpos( $post_content, $m[0], $search_from );
-                if ( $sc_pos === false ) {
-                    continue;
-                }
-                $search_from = $sc_pos + strlen( $m[0] );
-
-                $matches[] = new Embed_Match(
-                    wp_generate_uuid4(),
-                    $post_id,
-                    $this->get_type(),
-                    $vimeo_id,
-                    [
-                        'shortcode_offset' => $sc_pos,
-                        'shortcode_length' => strlen( $m[0] ),
-                        'is_block'         => false,
-                    ],
-                    [ 'label' => sprintf( '[vimeo] shortcode (video %s)', $vimeo_id ) ]
-                );
-            }
-        }
-
-        return $matches;
-    }
-
-    private function scan_classic_content( int $post_id, string $post_content ): array {
-        $matches = [];
-
-        if ( ! preg_match_all( self::PATTERN, $post_content, $all_matches, PREG_SET_ORDER | PREG_OFFSET_CAPTURE ) ) {
-            return [];
-        }
-
-        foreach ( $all_matches as $m ) {
-            $full_match = $m[0][0];
-            $offset     = $m[0][1];
-
-            $vimeo_id = $this->extract_vimeo_id_from_offset_match( $m );
-            if ( $vimeo_id === null ) {
+        foreach ( $units as $index => $unit ) {
+            if ( empty( $unit['vimeo_id'] ) ) {
                 continue;
             }
 
@@ -192,16 +64,192 @@ final class Vimeo_Shortcode_Strategy implements Strategy_Interface {
                 wp_generate_uuid4(),
                 $post_id,
                 $this->get_type(),
-                $vimeo_id,
-                [ 'shortcode_offset' => $offset, 'shortcode_length' => strlen( $full_match ) ],
-                [ 'label' => sprintf( '[vimeo] shortcode (video %s)', $vimeo_id ) ]
+                $unit['vimeo_id'],
+                [
+                    'unit_index' => $index,
+                    'is_block'   => $unit['kind'] === 'shortcode_block',
+                ] + Unit_Locator::fields( $unit['text'], $fingerprints ),
+                [ 'label' => sprintf( '%s (video %s)', $unit['label'], $unit['vimeo_id'] ) ]
             );
         }
 
         return $matches;
     }
 
-    private function extract_vimeo_id_from_match( array $m ): ?string {
+    public function rewrite(
+        string $post_content,
+        Embed_Match $match,
+        Rewrite_Context $context
+    ): string {
+        $locator   = $match->get_locator();
+        $units     = self::units( $post_content );
+        $livid_url = $context->get_livid_url();
+
+        $target = Unit_Locator::resolve(
+            $locator,
+            (int) ( $locator['unit_index'] ?? -1 ),
+            $units,
+            [ self::class, 'unit_fingerprint' ],
+            static function ( array $unit ) use ( $livid_url ) {
+                return ( $unit['kind'] === 'embed_block' || $unit['kind'] === 'url' ) && $unit['url'] === $livid_url;
+            }
+        );
+        if ( $target === null ) {
+            return $post_content;
+        }
+
+        $unit     = $units[ $target ];
+        $existing = $unit['text'];
+        $dims     = self::extract_dimensions( $existing );
+
+        if ( $unit['kind'] === 'shortcode_block' || has_blocks( $post_content ) ) {
+            $replacement = self::build_embed_block( $livid_url, $dims );
+        } else {
+            $replacement = $livid_url;
+        }
+
+        return substr_replace( $post_content, $replacement, $unit['offset'], strlen( $existing ) );
+    }
+
+    public static function unit_fingerprint( array $unit ): ?string {
+        return ( $unit['kind'] === 'shortcode' || $unit['kind'] === 'shortcode_block' ) ? $unit['text'] : null;
+    }
+
+    /**
+     * @return array<int, array{kind: string, offset: int, text: string, url: string, vimeo_id: string, label: string}>
+     */
+    private static function units( string $post_content ): array {
+        $units = has_blocks( $post_content )
+            ? self::units_in_block_content( $post_content )
+            : self::units_in_classic_content( $post_content );
+
+        usort( $units, static function ( array $a, array $b ) {
+            return $a['offset'] <=> $b['offset'];
+        } );
+        return array_values( $units );
+    }
+
+    private static function units_in_block_content( string $post_content ): array {
+        $units       = [];
+        $search_from = 0;
+
+        foreach ( parse_blocks( $post_content ) as $block ) {
+            $block_name = $block['blockName'];
+            $inner_html = (string) ( $block['innerHTML'] ?? '' );
+
+            if ( $block_name === 'core/shortcode' || $block_name === 'core/embed' ) {
+                $open  = $block_name === 'core/shortcode' ? '<!-- wp:shortcode' : '<!-- wp:embed';
+                $close = $block_name === 'core/shortcode' ? '<!-- /wp:shortcode -->' : '<!-- /wp:embed -->';
+
+                $block_pos = strpos( $post_content, $open, $search_from );
+                if ( $block_pos === false ) {
+                    continue;
+                }
+                $end_pos = strpos( $post_content, $close, $block_pos );
+                if ( $end_pos === false ) {
+                    continue;
+                }
+                $block_end   = $end_pos + strlen( $close );
+                $text        = substr( $post_content, $block_pos, $block_end - $block_pos );
+                $search_from = $block_end;
+
+                if ( $block_name === 'core/embed' ) {
+                    $units[] = [
+                        'kind'     => 'embed_block',
+                        'offset'   => $block_pos,
+                        'text'     => $text,
+                        'url'      => (string) ( $block['attrs']['url'] ?? '' ),
+                        'vimeo_id' => '',
+                        'label'    => 'Embed block',
+                    ];
+                    continue;
+                }
+
+                if ( ! preg_match( self::PATTERN, $inner_html, $m ) ) {
+                    continue;
+                }
+                $vimeo_id = self::extract_vimeo_id_from_match( $m );
+                if ( $vimeo_id === null ) {
+                    continue;
+                }
+                $units[] = [
+                    'kind'     => 'shortcode_block',
+                    'offset'   => $block_pos,
+                    'text'     => $text,
+                    'url'      => '',
+                    'vimeo_id' => $vimeo_id,
+                    'label'    => '[vimeo] shortcode block',
+                ];
+                continue;
+            }
+
+            if ( $inner_html === '' ) {
+                continue;
+            }
+            $pos = strpos( $post_content, $inner_html, $search_from );
+            if ( $pos === false ) {
+                continue;
+            }
+            $search_from = $pos + strlen( $inner_html );
+
+            if ( $block_name !== null ) {
+                continue;
+            }
+
+            // Freeform (classic) chunk between blocks.
+            foreach ( self::shortcode_units( $inner_html, $pos ) as $unit ) {
+                $units[] = $unit;
+            }
+        }
+
+        return $units;
+    }
+
+    private static function units_in_classic_content( string $post_content ): array {
+        $units = self::shortcode_units( $post_content, 0 );
+
+        if ( preg_match_all( '{^\s*(https?://[^\s<>"\']+)\s*$}m', $post_content, $line_matches, PREG_OFFSET_CAPTURE ) ) {
+            foreach ( $line_matches[1] as $m ) {
+                $units[] = [
+                    'kind'     => 'url',
+                    'offset'   => $m[1],
+                    'text'     => $m[0],
+                    'url'      => $m[0],
+                    'vimeo_id' => '',
+                    'label'    => 'Standalone URL',
+                ];
+            }
+        }
+
+        return $units;
+    }
+
+    /**
+     * Every [vimeo] shortcode in an HTML fragment, with absolute offsets.
+     */
+    private static function shortcode_units( string $html, int $base ): array {
+        $units = [];
+        if ( ! preg_match_all( self::PATTERN, $html, $all, PREG_SET_ORDER | PREG_OFFSET_CAPTURE ) ) {
+            return $units;
+        }
+        foreach ( $all as $m ) {
+            $vimeo_id = self::extract_vimeo_id_from_offset_match( $m );
+            if ( $vimeo_id === null ) {
+                continue;
+            }
+            $units[] = [
+                'kind'     => 'shortcode',
+                'offset'   => $base + $m[0][1],
+                'text'     => $m[0][0],
+                'url'      => '',
+                'vimeo_id' => $vimeo_id,
+                'label'    => '[vimeo] shortcode',
+            ];
+        }
+        return $units;
+    }
+
+    private static function extract_vimeo_id_from_match( array $m ): ?string {
         if ( ! empty( $m[1] ) ) {
             return $m[1];
         } elseif ( ! empty( $m[2] ) ) {
@@ -218,7 +266,7 @@ final class Vimeo_Shortcode_Strategy implements Strategy_Interface {
      * Same as extract_vimeo_id_from_match but for PREG_OFFSET_CAPTURE results
      * where each group is [value, offset].
      */
-    private function extract_vimeo_id_from_offset_match( array $m ): ?string {
+    private static function extract_vimeo_id_from_offset_match( array $m ): ?string {
         if ( ! empty( $m[1][0] ) ) {
             return $m[1][0];
         } elseif ( ! empty( $m[2][0] ) ) {

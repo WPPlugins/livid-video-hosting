@@ -5,6 +5,7 @@ namespace Livid\Migration\Strategies;
 use Livid\Migration\Embed_Match;
 use Livid\Migration\Rewrite_Context;
 use Livid\Migration\Rewrite_Exception;
+use Livid\Migration\Unit_Locator;
 use Livid\Migration\Vimeo_Url_Parser;
 
 final class Gutenberg_Embed_Strategy implements Strategy_Interface {
@@ -17,14 +18,38 @@ final class Gutenberg_Embed_Strategy implements Strategy_Interface {
         return 'post_content';
     }
 
+    /**
+     * Units are every core/embed block, any provider, keyed by block path.
+     * Rewrites replace a block's attributes in place, so paths never shift.
+     */
     public function scan( int $post_id, string $post_content ): array {
         if ( ! has_blocks( $post_content ) ) {
             return [];
         }
 
-        $blocks  = parse_blocks( $post_content );
+        $units   = self::embed_units( parse_blocks( $post_content ) );
+        $urls    = array_map( [ self::class, 'unit_fingerprint' ], $units );
         $matches = [];
-        $this->scan_blocks( $blocks, [], $post_id, $matches );
+
+        foreach ( $units as $key => $unit ) {
+            if ( $unit['provider'] !== 'vimeo' || $unit['url'] === '' ) {
+                continue;
+            }
+            $vimeo_id = Vimeo_Url_Parser::extract_id( $unit['url'] );
+            if ( $vimeo_id === null ) {
+                continue;
+            }
+
+            $matches[] = new Embed_Match(
+                wp_generate_uuid4(),
+                $post_id,
+                $this->get_type(),
+                $vimeo_id,
+                [ 'block_path' => $unit['path'] ] + Unit_Locator::fields( $unit['url'], $urls ),
+                [ 'label' => sprintf( 'Gutenberg embed block (video %s)', $vimeo_id ) ]
+            );
+        }
+
         return $matches;
     }
 
@@ -44,18 +69,27 @@ final class Gutenberg_Embed_Strategy implements Strategy_Interface {
         }
 
         $blocks = parse_blocks( $post_content );
-        $ref    = &$this->resolve_block_ref( $blocks, $block_path );
+        $units  = self::embed_units( $blocks );
 
+        $target = Unit_Locator::resolve(
+            $locator,
+            self::path_key( $block_path ),
+            $units,
+            [ self::class, 'unit_fingerprint' ],
+            static function ( array $unit ) use ( $context ) {
+                return $unit['provider'] === 'livid' && Unit_Locator::is_watch_replacement( $unit['url'], $context );
+            }
+        );
+        if ( $target === null ) {
+            return $post_content;
+        }
+
+        $ref = &$this->resolve_block_ref( $blocks, $units[ $target ]['path'] );
         if ( $ref === null ) {
             return $post_content;
         }
 
-        $old_url  = $ref['attrs']['url'] ?? '';
-        $provider = $ref['attrs']['providerNameSlug'] ?? '';
-        if ( $provider !== 'vimeo' || empty( $old_url ) ) {
-            return $post_content;
-        }
-
+        $old_url   = (string) ( $ref['attrs']['url'] ?? '' );
         $livid_url = $context->get_livid_url();
 
         $ref['attrs']['url']               = $livid_url;
@@ -85,6 +119,39 @@ final class Gutenberg_Embed_Strategy implements Strategy_Interface {
     }
 
     /**
+     * Every core/embed block in the tree, keyed by a stable string form of
+     * its path, in document order.
+     *
+     * @return array<string, array{path: array, url: string, provider: string}>
+     */
+    private static function embed_units( array $blocks, array $path = [], array &$units = [] ): array {
+        foreach ( $blocks as $index => $block ) {
+            $current_path = array_merge( $path, [ $index ] );
+
+            if ( ( $block['blockName'] ?? null ) === 'core/embed' ) {
+                $units[ self::path_key( $current_path ) ] = [
+                    'path'     => $current_path,
+                    'url'      => (string) ( $block['attrs']['url'] ?? '' ),
+                    'provider' => (string) ( $block['attrs']['providerNameSlug'] ?? '' ),
+                ];
+            }
+
+            if ( ! empty( $block['innerBlocks'] ) ) {
+                self::embed_units( $block['innerBlocks'], array_merge( $current_path, [ 'innerBlocks' ] ), $units );
+            }
+        }
+        return $units;
+    }
+
+    public static function unit_fingerprint( array $unit ): ?string {
+        return $unit['url'] !== '' ? $unit['url'] : null;
+    }
+
+    private static function path_key( array $path ): string {
+        return implode( '/', array_map( 'strval', $path ) );
+    }
+
+    /**
      * Strip the responsive aspect-ratio classes Gutenberg bakes into the
      * embed block at save time. They were chosen based on Vimeo's oEmbed
      * dimensions and may not match the Livid replacement, and Livid's own
@@ -96,43 +163,6 @@ final class Gutenberg_Embed_Strategy implements Strategy_Interface {
         $html = preg_replace( '/\s*\bwp-embed-aspect-\d+-\d+\b/', '', $html );
         $html = preg_replace( '/\s*\bwp-has-aspect-ratio\b/', '', $html );
         return $html;
-    }
-
-    /**
-     * Recursively scan parsed blocks for core/embed with Vimeo provider.
-     *
-     * @param array    $blocks  Parsed blocks array.
-     * @param int[]    $path    Current path of indices.
-     * @param int      $post_id Post ID.
-     * @param array    &$matches Accumulated matches.
-     */
-    private function scan_blocks( array $blocks, array $path, int $post_id, array &$matches ): void {
-        foreach ( $blocks as $index => $block ) {
-            $current_path = array_merge( $path, [ $index ] );
-
-            if ( $block['blockName'] === 'core/embed' ) {
-                $provider = $block['attrs']['providerNameSlug'] ?? '';
-                $url      = $block['attrs']['url'] ?? '';
-
-                if ( $provider === 'vimeo' && ! empty( $url ) ) {
-                    $vimeo_id = Vimeo_Url_Parser::extract_id( $url );
-                    if ( $vimeo_id !== null ) {
-                        $matches[] = new Embed_Match(
-                            wp_generate_uuid4(),
-                            $post_id,
-                            $this->get_type(),
-                            $vimeo_id,
-                            [ 'block_path' => $current_path ],
-                            [ 'label' => sprintf( 'Gutenberg embed block (video %s)', $vimeo_id ) ]
-                        );
-                    }
-                }
-            }
-
-            if ( ! empty( $block['innerBlocks'] ) ) {
-                $this->scan_blocks( $block['innerBlocks'], array_merge( $current_path, [ 'innerBlocks' ] ), $post_id, $matches );
-            }
-        }
     }
 
     /**

@@ -8,6 +8,9 @@ use Livid\Migration\Strategies\Candidate_Post_Types_Interface;
 
 final class Migrator {
 
+    /** Conflicts listed per run; the counter keeps counting past this. */
+    public const MAX_RECORDED_CONFLICTS = 500;
+
     /** @var Strategy_Registry */
     private $strategies;
 
@@ -22,9 +25,11 @@ final class Migrator {
     /**
      * Rewrite a single embed in its post's content.
      *
-     * Locators computed at scan time may be stale if earlier migrations
-     * have already modified the same post. We re-scan the current content
-     * to obtain a fresh locator for the target Vimeo ID before rewriting.
+     * Version 2 locators (see Unit_Locator) are handed straight to the
+     * strategy, which verifies the embed at the saved position before
+     * touching it and throws Locator_Conflict_Exception when it cannot.
+     * Locators from older plugin versions carry no fingerprint, so they are
+     * relocated by re-scanning for the Vimeo ID, exactly as before.
      *
      * @throws \RuntimeException If the post no longer exists.
      */
@@ -66,11 +71,12 @@ final class Migrator {
 
         $content  = Scanner::read_source( $post, $source );
 
-        // A LearnDash step has one dedicated video setting. Preserve the
-        // signed scan-time value hash so a later manual edit is never
-        // overwritten. Multi-embed content sources still need relocation as
-        // earlier rewrites may legitimately shift their locators.
-        $fresh_match = strpos( $source, 'learndash_setting:' ) === 0
+        // A LearnDash step has one dedicated video setting whose scan-time
+        // hash the strategy verifies itself. Legacy locators (no fingerprint)
+        // are relocated by re-scanning for the Vimeo ID.
+        $verified = Unit_Locator::is_v2( $match->get_locator() ) || strpos( $source, 'learndash_setting:' ) === 0;
+
+        $fresh_match = $verified
             ? $match
             : $this->relocate( $strategy, $post_id, $content, $vimeo_id );
         if ( $fresh_match === null ) {
@@ -79,7 +85,12 @@ final class Migrator {
             return;
         }
 
-        $new_content = $strategy->rewrite( $content, $fresh_match, $context );
+        try {
+            $new_content = $strategy->rewrite( $content, $fresh_match, $context );
+        } catch ( Locator_Conflict_Exception $e ) {
+            self::record_conflict( $run_id, $match, $e->getMessage() );
+            return;
+        }
 
         if ( $new_content === $content ) {
             self::log( "[$run_id] SKIP: Content unchanged after rewrite (embed {$embed_id})" );
@@ -236,7 +247,12 @@ final class Migrator {
         $current = get_post_meta( $post->ID, $meta_key, true );
         $current = is_string( $current ) ? $current : '';
 
-        $new_value = $strategy->rewrite( $current, $match, $context );
+        try {
+            $new_value = $strategy->rewrite( $current, $match, $context );
+        } catch ( Locator_Conflict_Exception $e ) {
+            self::record_conflict( $run_id, $match, $e->getMessage() );
+            return;
+        }
 
         if ( $new_value === $current ) {
             self::log( "[$run_id] SKIP: ACF field {$meta_key} unchanged on post {$post->ID} (already migrated?)" );
@@ -322,6 +338,30 @@ final class Migrator {
         }
 
         return null;
+    }
+
+    /**
+     * A conflict is an embed the strategy would not touch because it could
+     * not be identified safely. It is counted separately from failures and
+     * listed for the admin with the post to check, and nothing is written.
+     */
+    private static function record_conflict( string $run_id, Embed_Match $match, string $reason ): void {
+        self::log( "[$run_id] CONFLICT: embed {$match->get_embed_id()} in post {$match->get_post_id()}: {$reason}" );
+        self::increment_counter( $run_id, 'embed_conflict' );
+
+        $option    = "livid_run_{$run_id}_conflicts";
+        $conflicts = get_option( $option, [] );
+        $conflicts = is_array( $conflicts ) ? $conflicts : [];
+        if ( count( $conflicts ) < self::MAX_RECORDED_CONFLICTS ) {
+            $conflicts[] = [
+                'embed_id' => $match->get_embed_id(),
+                'post_id'  => $match->get_post_id(),
+                'type'     => $match->get_type(),
+                'vimeo_id' => $match->get_vimeo_id(),
+                'reason'   => $reason,
+            ];
+            update_option( $option, $conflicts, false );
+        }
     }
 
     private static function increment_counter( string $run_id, string $key ): void {

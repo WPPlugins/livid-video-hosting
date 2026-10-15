@@ -10,7 +10,7 @@ use Livid\Migration\Rewrite_Context;
 
 class Migrate_Job {
 
-    private const HOOK = 'livid_migrate_embed';
+    public const HOOK = 'livid_migrate_embed';
 
     /** @var Migrator */
     private $migrator;
@@ -26,15 +26,23 @@ class Migrate_Job {
     /**
      * Schedule one job per post, grouping all embeds that target the same post.
      *
+     * Calling this again for the same run (another manifest page) adds to the
+     * embed total rather than resetting it, so the done/failed counters the
+     * jobs increment keep lining up with one progress bar.
+     *
      * @param Embed_Match[]     $matches  Embeds to migrate.
      * @param Rewrite_Context[] $contexts Parallel array of contexts (one per match).
      * @param string            $run_id   Migration run ID.
      */
     public function schedule_batch( array $matches, array $contexts, string $run_id ): void {
         update_option( "livid_run_{$run_id}_status", 'migrating' );
-        update_option( "livid_run_{$run_id}_embed_total", count( $matches ), false );
-        update_option( "livid_run_{$run_id}_embed_done", 0, false );
-        update_option( "livid_run_{$run_id}_embed_failed", 0, false );
+        update_option(
+            "livid_run_{$run_id}_embed_total",
+            (int) get_option( "livid_run_{$run_id}_embed_total", 0 ) + count( $matches ),
+            false
+        );
+        add_option( "livid_run_{$run_id}_embed_done", 0, '', false );
+        add_option( "livid_run_{$run_id}_embed_failed", 0, '', false );
 
         $by_post = [];
         foreach ( $matches as $i => $match ) {

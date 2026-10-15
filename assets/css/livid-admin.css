@@ -193,3 +193,17 @@
 #livid-error {
     margin-top: 12px;
 }
+
+.livid-continue-actions {
+    margin: 12px 0;
+    padding: 12px;
+    border: 1px solid #c3c4c7;
+    border-left: 4px solid #2271b1;
+    background: #fff;
+}
+.livid-continue-actions p {
+    margin: 0 0 8px;
+}
+.livid-continue-actions .button + .button {
+    margin-left: 6px;
+}

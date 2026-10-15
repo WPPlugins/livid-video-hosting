@@ -7,6 +7,8 @@ defined( 'ABSPATH' ) || exit;
 use Livid\Migration\Livid_Client;
 use Livid\Migration\Manifest_Builder;
 use Livid\Migration\Selection_Processor;
+use Livid\Migration\Transfer_Receiver;
+use Livid\Migration\Jobs\Transfer_Schedule_Job;
 use Livid\Migration\Strategy_Registry;
 use Livid\Migration\Scanner;
 use Livid\Migration\Migrator;
@@ -34,6 +36,9 @@ final class Plugin {
     /** @var Migrator */
     private $migrator;
 
+    /** @var Transfer_Receiver */
+    private $transfer_receiver;
+
     public function __construct() {
         $this->strategies = new Strategy_Registry();
         $this->register_strategies();
@@ -45,6 +50,11 @@ final class Plugin {
         $migrate_job = new Migrate_Job( $this->migrator );
         $scan_job->register();
         $migrate_job->register();
+
+        // The V2 scheduling action runs wherever Action Scheduler runs, so it
+        // is registered on every request, not only in wp-admin.
+        $this->transfer_receiver = new Transfer_Receiver( new Manifest_Builder(), $migrate_job );
+        ( new Transfer_Schedule_Job( $this->transfer_receiver ) )->register();
 
         add_action( 'init', [ $this, 'init' ] );
         register_activation_hook( LIVID_PLUGIN_FILE, [ $this, 'activate' ] );
@@ -58,6 +68,7 @@ final class Plugin {
         new \Livid\Bricks\Bootstrap();
         new \Livid\RevSlider\Bootstrap();
         new \Livid\LearnDash\Bootstrap();
+        new \Livid\Sensei\Bootstrap();
 
         if ( is_admin() ) {
             $manifest_builder    = new Manifest_Builder();
@@ -73,7 +84,8 @@ final class Plugin {
                 $this->scanner,
                 $manifest_builder,
                 $livid_client,
-                $selection_processor
+                $selection_processor,
+                $this->transfer_receiver
             );
 
             new Diagnostics( $this->scanner, $this->strategies );

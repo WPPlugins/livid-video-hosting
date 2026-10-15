@@ -13,6 +13,17 @@ final class Manifest_Builder {
      * @param array   $site_context       {displayName, siteIdentifier}.
      */
     public function build( array $embed_match_arrays, array $site_context ): array {
+        if ( function_exists( '_prime_post_caches' ) ) {
+            $post_ids = [];
+            foreach ( $embed_match_arrays as $match_data ) {
+                $post_ids[ (int) ( $match_data['post_id'] ?? 0 ) ] = true;
+            }
+            unset( $post_ids[0] );
+            if ( ! empty( $post_ids ) ) {
+                _prime_post_caches( array_keys( $post_ids ), false, true );
+            }
+        }
+
         $items = [];
         foreach ( $embed_match_arrays as $match_data ) {
             $items[] = $this->to_manifest_item( $match_data );
@@ -90,19 +101,26 @@ final class Manifest_Builder {
         }
     }
 
+    /** Field limits from the Livid manifest contract. */
+    private const LABEL_MAX   = 2048;
+    private const SNIPPET_MAX = 4096;
+
     private function to_manifest_item( array $match_data ): array {
         $post_id  = (int) $match_data['post_id'];
         $post     = get_post( $post_id );
-        $title    = $post ? $post->post_title : "(post {$post_id})";
+        $title    = $post && (string) $post->post_title !== '' ? (string) $post->post_title : "(post {$post_id})";
+        $title    = self::clip( $title, self::LABEL_MAX );
         $vimeo_id = $match_data['vimeo_id'];
 
-        $groups = [
-            [
-                'key'   => 'post',
-                'label' => $title,
-                'url'   => $post ? get_permalink( $post ) : null,
-            ],
-        ];
+        // The first group is the source post. Its key carries the post id so
+        // two posts with the same title stay separate groups; the label is
+        // what people see. The URL is optional and omitted when unknown.
+        $post_group = [ 'key' => "post:{$post_id}", 'label' => $title ];
+        $link       = $post ? get_permalink( $post ) : null;
+        if ( is_string( $link ) && $link !== '' ) {
+            $post_group['url'] = $link;
+        }
+        $groups = [ $post_group ];
 
         // Cluster ACF matches under the field they came from so they read
         // distinctly from render-controlled embeds in the selection UI.
@@ -110,18 +128,31 @@ final class Manifest_Builder {
             $field_label = $match_data['display']['field'] ?? 'Custom field';
             $groups[]    = [
                 'key'   => 'acf',
-                'label' => sprintf( 'Custom field: %s', $field_label ),
+                'label' => self::clip( sprintf( 'Custom field: %s', $field_label ), self::LABEL_MAX ),
             ];
         }
 
-        return [
-            'externalRef'    => $this->encode_external_ref( $match_data ),
-            'videoRef'       => "vimeo:{$vimeo_id}",
-            'label'          => $title,
-            'groups'         => $groups,
-            'contextSnippet' => $match_data['display']['label'] ?? null,
-            'thumbnailUrl'  => "https://i.vimeocdn.com/video/{$vimeo_id}.jpg",
+        $item = [
+            'externalRef'  => $this->encode_external_ref( $match_data ),
+            'videoRef'     => "vimeo:{$vimeo_id}",
+            'label'        => $title,
+            'groups'       => $groups,
+            'thumbnailUrl' => "https://i.vimeocdn.com/video/{$vimeo_id}.jpg",
         ];
+
+        $snippet = $match_data['display']['label'] ?? null;
+        if ( is_string( $snippet ) && $snippet !== '' ) {
+            $item['contextSnippet'] = self::clip( $snippet, self::SNIPPET_MAX );
+        }
+
+        return $item;
+    }
+
+    private static function clip( string $text, int $max ): string {
+        if ( function_exists( 'mb_strlen' ) ) {
+            return mb_strlen( $text, 'UTF-8' ) > $max ? mb_substr( $text, 0, $max - 1, 'UTF-8' ) . '…' : $text;
+        }
+        return strlen( $text ) > $max ? substr( $text, 0, $max - 1 ) . '…' : $text;
     }
 
     private function get_signing_secret(): string {

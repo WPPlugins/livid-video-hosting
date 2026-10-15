@@ -1,5 +1,24 @@
 # @livid/vimeo-migrator-wordpress
 
+## 1.9.1
+
+### Patch Changes
+
+- fe00c5a: Bricks' native Video element with a Livid link as its File URL or dynamic-data source now matches Bricks' YouTube/Vimeo behaviour more closely: the video previews in the builder canvas instead of showing a broken player; the iframe carries the element's "Iframe title" or, failing that, the video's own title from Livid, for screen readers; and when the element has a poster image, the poster is shown and the Livid player is only loaded when clicked, as Bricks does with its provider preview images.
+- d83e6da: Support Livid embeds in Sensei LMS lesson video progression, including required videos, automatic completion, and tab-away pausing. Preserve other required videos and completion filters; accept playback messages only from the matching Livid iframe.
+
+## 1.9.0
+
+### Minor Changes
+
+- 2634f5b: Migrations now use Livid's V2 popup: the whole scan is reviewed in one window and confirmed once, however many videos it holds. The plugin feeds the popup its scan in pages, receives the confirmed selection back in pages, and stores each page on the site before telling Livid it arrived, so a lost acknowledgement never causes duplicate work. Replacement jobs only start once the complete selection is stored, and a crash between storing it and scheduling the jobs is repaired automatically. Reopening the popup and confirming again replaces an unfinished transfer; a scan that has already been sent refuses a second transfer until a new search is run. If Livid does not offer the V2 popup yet, the admin page offers the classic flow as an explicit choice. Manifest post groups are now keyed by post id.
+- 673d886: Large scans are now handed to Livid in batches sized to Livid's request limits, instead of one manifest that failed to confirm above roughly 3,000 videos. The Livid window is reused for each batch, every batch's selection is queued into the same run so one progress bar covers the whole migration, and a batch with nothing to confirm can be skipped. Scan results are stored one batch per option rather than in one growing option, and the manifest primes post caches so building it no longer issues a query per video.
+- fd4c19d: Embeds are now verified before they are rewritten. Each embed found by a scan records where it sits among all embeds of its kind (every iframe, block or shortcode, not just the Vimeo ones) plus a fingerprint of its original source. A migration job rewrites an embed only when the saved position still holds that exact original, recognises its own replacement if it is re-run, and otherwise reports a conflict and leaves the post untouched. This fixes two bugs: when a post held the same Vimeo video twice and only one was chosen, the first occurrence was rewritten regardless; and a YouTube iframe ahead of a Vimeo one inside an Elementor or Bricks HTML widget could make the wrong iframe get rewritten. Conflicts are listed on the completion screen with a link to each post. Scans made by earlier plugin versions keep migrating exactly as before.
+
+### Patch Changes
+
+- a5afb6a: Bricks' native Video element now plays a Livid link given as its "File URL" source, including one pulled from dynamic data such as an ACF field inside a template or popup. Bricks treated the link as a media file and rendered a `<video>` the browser rejected; the plugin now swaps it for the Livid embed on the frontend, keeping the element's overlay and play icon, and carrying over autoplay, loop and mute.
+
 ## 1.8.0
 
 ### Minor Changes

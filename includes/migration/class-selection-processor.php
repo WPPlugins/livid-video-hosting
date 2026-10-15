@@ -34,12 +34,18 @@ final class Selection_Processor {
     /**
      * Validate the pickup response, reconstruct matches, and enqueue AS jobs.
      *
-     * @param array $pickup_response The decoded JSON from Livid's /pickup endpoint.
-     * @param int   $user_id         The WP user who initiated the migration.
+     * When a run id is supplied (the scan run, when Livid hands selections back
+     * one manifest page at a time) jobs and counters are added to that run so
+     * every page reports into one progress bar. Without one, a fresh run id is
+     * generated as before.
+     *
+     * @param array       $pickup_response The decoded JSON from Livid's /pickup endpoint.
+     * @param int         $user_id         The WP user who initiated the migration.
+     * @param string|null $run_id          Existing run to add this selection to.
      * @return array{run_id: string, queued_count: int, dropped: array}
      */
-    public function process( array $pickup_response, int $user_id ): array {
-        $run_id  = wp_generate_uuid4();
+    public function process( array $pickup_response, int $user_id, ?string $run_id = null ): array {
+        $run_id  = ( $run_id === null || $run_id === '' ) ? wp_generate_uuid4() : $run_id;
         $queued  = 0;
         $dropped = [];
 
@@ -111,8 +117,15 @@ final class Selection_Processor {
 
         if ( ! empty( $matches_to_enqueue ) ) {
             $this->migrate_job->schedule_batch( $matches_to_enqueue, $contexts_to_enqueue, $run_id );
-            update_option( "livid_run_{$run_id}_dropped", count( $dropped ), false );
-            update_option( "livid_run_{$run_id}_dropped_items", $dropped, false );
+
+            $previous_items = get_option( "livid_run_{$run_id}_dropped_items", [] );
+            $previous_items = is_array( $previous_items ) ? $previous_items : [];
+            update_option(
+                "livid_run_{$run_id}_dropped",
+                (int) get_option( "livid_run_{$run_id}_dropped", 0 ) + count( $dropped ),
+                false
+            );
+            update_option( "livid_run_{$run_id}_dropped_items", array_merge( $previous_items, $dropped ), false );
         }
 
         return [

@@ -5,6 +5,7 @@ namespace Livid\Migration\Strategies;
 use Livid\Migration\Embed_Match;
 use Livid\Migration\Rewrite_Context;
 use Livid\Migration\Rewrite_Exception;
+use Livid\Migration\Unit_Locator;
 use Livid\Migration\Vimeo_Url_Parser;
 
 /**
@@ -45,62 +46,60 @@ final class Bricks_Strategy implements Strategy_Interface {
         return 'meta_serialized:_bricks_page_content_2';
     }
 
+    /**
+     * Units are keyed by element id: the Video element itself, and every
+     * iframe (Vimeo or not) inside a text element by absolute index. Migrated
+     * elements (livid-video) stay in the unit set so a replay can recognise
+     * them.
+     */
     public function scan( int $post_id, string $content ): array {
         $elements = self::decode( $content );
         if ( $elements === null ) {
             return [];
         }
 
-        $matches = [];
-        foreach ( $elements as $element ) {
-            if ( ! is_array( $element ) ) {
-                continue;
-            }
-            $name       = (string) ( $element['name'] ?? '' );
-            $element_id = $element['id'] ?? '';
-            $settings   = $element['settings'] ?? [];
-            if ( ! is_string( $element_id ) || $element_id === '' || ! is_array( $settings ) ) {
-                continue;
-            }
+        $units        = self::units( $elements );
+        $fingerprints = array_map( [ self::class, 'unit_fingerprint' ], $units );
+        $matches      = [];
 
-            if ( $name === 'video' ) {
-                $vimeo_id = self::scan_video_element( $settings );
-                if ( $vimeo_id !== null ) {
-                    $matches[] = new Embed_Match(
-                        wp_generate_uuid4(),
-                        $post_id,
-                        'bricks',
-                        $vimeo_id,
-                        [
-                            'element_id'   => $element_id,
-                            'element_name' => 'video',
-                        ],
-                        [ 'label' => sprintf( 'Bricks Video element (video %s)', $vimeo_id ) ]
-                    );
-                }
-                continue;
-            }
-
-            if ( in_array( $name, self::TEXT_ELEMENTS, true ) ) {
-                $html = (string) ( $settings['text'] ?? '' );
-                if ( $html === '' ) {
+        foreach ( $units as $unit ) {
+            if ( $unit['kind'] === 'video' ) {
+                if ( $unit['vimeo_id'] === null ) {
                     continue;
                 }
-                foreach ( self::scan_iframes_in_html( $html ) as $idx => $vimeo_id ) {
-                    $matches[] = new Embed_Match(
-                        wp_generate_uuid4(),
-                        $post_id,
-                        'bricks',
-                        $vimeo_id,
-                        [
-                            'element_id'   => $element_id,
-                            'element_name' => $name,
-                            'iframe_index' => $idx,
-                        ],
-                        [ 'label' => sprintf( 'Bricks %s element iframe (video %s)', $name, $vimeo_id ) ]
-                    );
-                }
+                $matches[] = new Embed_Match(
+                    wp_generate_uuid4(),
+                    $post_id,
+                    'bricks',
+                    $unit['vimeo_id'],
+                    [
+                        'element_id'   => $unit['element_id'],
+                        'element_name' => 'video',
+                    ] + Unit_Locator::fields( $unit['text'], $fingerprints ),
+                    [ 'label' => sprintf( 'Bricks Video element (video %s)', $unit['vimeo_id'] ) ]
+                );
+                continue;
             }
+
+            if ( ! is_string( $unit['src'] ) ) {
+                continue;
+            }
+            $vimeo_id = Vimeo_Url_Parser::extract_id( $unit['src'] );
+            if ( $vimeo_id === null ) {
+                continue;
+            }
+            $matches[] = new Embed_Match(
+                wp_generate_uuid4(),
+                $post_id,
+                'bricks',
+                $vimeo_id,
+                [
+                    'element_id'   => $unit['element_id'],
+                    'element_name' => $unit['element_name'],
+                    'iframe_index' => $unit['iframe_index'],
+                ] + Unit_Locator::fields( $unit['src'], $fingerprints ),
+                [ 'label' => sprintf( 'Bricks %s element iframe (video %s)', $unit['element_name'], $vimeo_id ) ]
+            );
         }
 
         return $matches;
@@ -123,32 +122,46 @@ final class Bricks_Strategy implements Strategy_Interface {
             throw new Rewrite_Exception( 'Missing element_id/element_name in locator' );
         }
 
+        $units = self::units( $elements );
+        $key   = $element_name === 'video'
+            ? $element_id
+            : $element_id . ':' . (int) ( $locator['iframe_index'] ?? 0 );
+
+        $target = Unit_Locator::resolve(
+            $locator,
+            $key,
+            $units,
+            [ self::class, 'unit_fingerprint' ],
+            static function ( array $unit ) use ( $context ) {
+                if ( $unit['kind'] === 'video' ) {
+                    return $unit['element_name'] === self::LIVID_ELEMENT_NAME
+                        && Unit_Locator::is_watch_replacement( $unit['livid_url'], $context );
+                }
+                return Unit_Locator::is_player_replacement( $unit['src'], $context );
+            }
+        );
+        if ( $target === null ) {
+            return $content;
+        }
+
+        $unit    = $units[ $target ];
         $changed = false;
         foreach ( $elements as &$element ) {
-            if ( ! is_array( $element ) ) {
-                continue;
-            }
-            if ( ( $element['id'] ?? '' ) !== $element_id || ( $element['name'] ?? '' ) !== $element_name ) {
+            if ( ! is_array( $element ) || ( $element['id'] ?? '' ) !== $unit['element_id'] ) {
                 continue;
             }
 
-            if ( $element_name === 'video' ) {
+            if ( $unit['kind'] === 'video' ) {
                 $element = self::rewrite_video_element( $element, $context );
                 $changed = true;
                 break;
             }
 
-            if ( in_array( $element_name, self::TEXT_ELEMENTS, true ) ) {
-                $html = (string) ( $element['settings']['text'] ?? '' );
-                if ( $html === '' ) {
-                    break;
-                }
-                $target_idx = isset( $locator['iframe_index'] ) ? (int) $locator['iframe_index'] : 0;
-                $new_html   = self::rewrite_iframe_in_html( $html, $target_idx, $context );
-                if ( $new_html !== $html ) {
-                    $element['settings']['text'] = $new_html;
-                    $changed                     = true;
-                }
+            $html     = (string) ( $element['settings']['text'] ?? '' );
+            $new_html = self::rewrite_iframe_at( $html, $unit['iframe_index'], $context );
+            if ( $new_html !== $html ) {
+                $element['settings']['text'] = $new_html;
+                $changed                     = true;
             }
             break;
         }
@@ -159,6 +172,66 @@ final class Bricks_Strategy implements Strategy_Interface {
         }
 
         return self::encode( $elements );
+    }
+
+    public static function unit_fingerprint( array $unit ): ?string {
+        return $unit['kind'] === 'video' ? $unit['text'] : $unit['src'];
+    }
+
+    /**
+     * @return array<string, array> Units keyed by element id (Video elements) or "id:index" (iframes).
+     */
+    private static function units( array $elements ): array {
+        $units = [];
+        foreach ( $elements as $element ) {
+            if ( ! is_array( $element ) ) {
+                continue;
+            }
+            $name       = (string) ( $element['name'] ?? '' );
+            $element_id = $element['id'] ?? '';
+            $settings   = $element['settings'] ?? [];
+            if ( ! is_string( $element_id ) || $element_id === '' || ! is_array( $settings ) ) {
+                continue;
+            }
+
+            if ( $name === 'video' || $name === self::LIVID_ELEMENT_NAME ) {
+                $vimeo_id = $name === 'video' ? self::scan_video_element( $settings ) : null;
+
+                $units[ $element_id ] = [
+                    'kind'         => 'video',
+                    'element_id'   => $element_id,
+                    'element_name' => $name,
+                    'vimeo_id'     => $vimeo_id,
+                    'text'         => $vimeo_id !== null ? (string) ( $settings['vimeoId'] ?? '' ) : null,
+                    'livid_url'    => $name === self::LIVID_ELEMENT_NAME ? (string) ( $settings['url'] ?? '' ) : '',
+                    'src'          => null,
+                ];
+                continue;
+            }
+
+            if ( in_array( $name, self::TEXT_ELEMENTS, true ) ) {
+                $html = (string) ( $settings['text'] ?? '' );
+                if ( $html === '' ) {
+                    continue;
+                }
+                $processor = new \WP_HTML_Tag_Processor( $html );
+                $idx       = 0;
+                while ( $processor->next_tag( 'iframe' ) ) {
+                    $src = $processor->get_attribute( 'src' );
+
+                    $units[ $element_id . ':' . $idx ] = [
+                        'kind'         => 'iframe',
+                        'element_id'   => $element_id,
+                        'element_name' => $name,
+                        'iframe_index' => $idx,
+                        'src'          => is_string( $src ) ? $src : null,
+                        'text'         => null,
+                    ];
+                    $idx++;
+                }
+            }
+        }
+        return $units;
     }
 
     // ---------------------------------------------------------------
@@ -220,42 +293,17 @@ final class Bricks_Strategy implements Strategy_Interface {
     // ---------------------------------------------------------------
 
     /**
-     * @return string[] Map of iframe index → vimeo ID, for iframes whose src
-     *                  is a Vimeo URL.
+     * Replace the src of the iframe at absolute position $target_index with
+     * the Livid player URL, carrying over universal params. The position has
+     * already been verified by Unit_Locator::resolve().
      */
-    private static function scan_iframes_in_html( string $html ): array {
-        $out       = [];
+    private static function rewrite_iframe_at( string $html, int $target_index, Rewrite_Context $context ): string {
         $processor = new \WP_HTML_Tag_Processor( $html );
         $index     = 0;
         while ( $processor->next_tag( 'iframe' ) ) {
-            $src = $processor->get_attribute( 'src' );
-            if ( ! is_string( $src ) ) {
-                continue;
-            }
-            $vimeo_id = Vimeo_Url_Parser::extract_id( $src );
-            if ( $vimeo_id !== null ) {
-                $out[ $index ] = $vimeo_id;
-            }
-            $index++;
-        }
-        return $out;
-    }
-
-    /**
-     * Replace the src of the Nth Vimeo iframe inside $html with the Livid
-     * player URL, carrying over universal params. Other iframes left alone.
-     */
-    private static function rewrite_iframe_in_html( string $html, int $target_iframe_index, Rewrite_Context $context ): string {
-        $processor = new \WP_HTML_Tag_Processor( $html );
-        $index     = 0;
-        while ( $processor->next_tag( 'iframe' ) ) {
-            $src = $processor->get_attribute( 'src' );
-            if ( ! is_string( $src ) || Vimeo_Url_Parser::extract_id( $src ) === null ) {
-                continue;
-            }
-            if ( $index === $target_iframe_index ) {
-                $new_src = self::transfer_universal_params( $src, $context->get_livid_player_url() );
-                $processor->set_attribute( 'src', $new_src );
+            if ( $index === $target_index ) {
+                $src = (string) $processor->get_attribute( 'src' );
+                $processor->set_attribute( 'src', self::transfer_universal_params( $src, $context->get_livid_player_url() ) );
                 return $processor->get_updated_html();
             }
             $index++;

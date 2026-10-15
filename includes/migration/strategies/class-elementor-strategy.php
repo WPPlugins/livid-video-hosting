@@ -5,6 +5,7 @@ namespace Livid\Migration\Strategies;
 use Livid\Migration\Embed_Match;
 use Livid\Migration\Rewrite_Context;
 use Livid\Migration\Rewrite_Exception;
+use Livid\Migration\Unit_Locator;
 use Livid\Migration\Vimeo_Url_Parser;
 
 /**
@@ -46,65 +47,62 @@ final class Elementor_Strategy implements Strategy_Interface {
         return 'meta:_elementor_data';
     }
 
+    /**
+     * Units are keyed by widget id: the Video widget itself, and every
+     * iframe (Vimeo or not) inside an HTML or text-editor widget by absolute
+     * index. Migrated widgets (livid-video) stay in the unit set so a replay
+     * can recognise them.
+     */
     public function scan( int $post_id, string $content ): array {
         $tree = self::decode( $content );
         if ( $tree === null ) {
             return [];
         }
 
-        $matches = [];
-        self::walk( $tree, function ( array $node ) use ( $post_id, &$matches ) {
-            if ( ( $node['elType'] ?? '' ) !== 'widget' ) {
-                return;
-            }
-            $widget_type = $node['widgetType'] ?? '';
-            $widget_id   = $node['id'] ?? '';
-            $settings    = $node['settings'] ?? [];
-            if ( ! is_string( $widget_id ) || $widget_id === '' || ! is_array( $settings ) ) {
-                return;
+        $units        = self::units( $tree );
+        $fingerprints = array_map( [ self::class, 'unit_fingerprint' ], $units );
+        $matches      = [];
+
+        foreach ( $units as $unit ) {
+            if ( $unit['kind'] === 'video' ) {
+                if ( $unit['vimeo_id'] === null ) {
+                    continue;
+                }
+                $matches[] = new Embed_Match(
+                    wp_generate_uuid4(),
+                    $post_id,
+                    'elementor',
+                    $unit['vimeo_id'],
+                    [
+                        'widget_id'   => $unit['widget_id'],
+                        'widget_type' => 'video',
+                        'field'       => $unit['field'],
+                    ] + Unit_Locator::fields( $unit['text'], $fingerprints ),
+                    [ 'label' => sprintf( 'Elementor Video widget (video %s)', $unit['vimeo_id'] ) ]
+                );
+                continue;
             }
 
-            if ( $widget_type === 'video' ) {
-                $found = self::scan_video_widget( $settings );
-                if ( $found !== null ) {
-                    $matches[] = new Embed_Match(
-                        wp_generate_uuid4(),
-                        $post_id,
-                        'elementor',
-                        $found['vimeo_id'],
-                        [
-                            'widget_id'   => $widget_id,
-                            'widget_type' => 'video',
-                        ],
-                        [ 'label' => sprintf( 'Elementor Video widget (video %s)', $found['vimeo_id'] ) ]
-                    );
-                }
-                return;
+            if ( ! is_string( $unit['src'] ) ) {
+                continue;
             }
-
-            if ( $widget_type === 'html' || $widget_type === 'text-editor' ) {
-                $html = $widget_type === 'html'
-                    ? (string) ( $settings['html'] ?? '' )
-                    : (string) ( $settings['editor'] ?? '' );
-                if ( $html === '' ) {
-                    return;
-                }
-                foreach ( self::scan_iframes_in_html( $html ) as $idx => $vimeo_id ) {
-                    $matches[] = new Embed_Match(
-                        wp_generate_uuid4(),
-                        $post_id,
-                        'elementor',
-                        $vimeo_id,
-                        [
-                            'widget_id'    => $widget_id,
-                            'widget_type'  => $widget_type,
-                            'iframe_index' => $idx,
-                        ],
-                        [ 'label' => sprintf( 'Elementor %s widget iframe (video %s)', $widget_type, $vimeo_id ) ]
-                    );
-                }
+            $vimeo_id = Vimeo_Url_Parser::extract_id( $unit['src'] );
+            if ( $vimeo_id === null ) {
+                continue;
             }
-        } );
+            $matches[] = new Embed_Match(
+                wp_generate_uuid4(),
+                $post_id,
+                'elementor',
+                $vimeo_id,
+                [
+                    'widget_id'    => $unit['widget_id'],
+                    'widget_type'  => $unit['widget_type'],
+                    'iframe_index' => $unit['iframe_index'],
+                ] + Unit_Locator::fields( $unit['src'], $fingerprints ),
+                [ 'label' => sprintf( 'Elementor %s widget iframe (video %s)', $unit['widget_type'], $vimeo_id ) ]
+            );
+        }
 
         return $matches;
     }
@@ -126,36 +124,47 @@ final class Elementor_Strategy implements Strategy_Interface {
             throw new Rewrite_Exception( 'Missing widget_id/widget_type in locator' );
         }
 
+        $units = self::units( $tree );
+        $key   = $widget_typ === 'video'
+            ? $widget_id
+            : $widget_id . ':' . (int) ( $locator['iframe_index'] ?? 0 );
+
+        $target = Unit_Locator::resolve(
+            $locator,
+            $key,
+            $units,
+            [ self::class, 'unit_fingerprint' ],
+            static function ( array $unit ) use ( $context ) {
+                if ( $unit['kind'] === 'video' ) {
+                    return $unit['widget_type'] === self::LIVID_WIDGET_TYPE
+                        && Unit_Locator::is_watch_replacement( $unit['livid_url'], $context );
+                }
+                return Unit_Locator::is_player_replacement( $unit['src'], $context );
+            }
+        );
+        if ( $target === null ) {
+            return $content;
+        }
+
+        $unit    = $units[ $target ];
         $changed = false;
-        self::walk_mutable( $tree, function ( array &$node ) use ( $widget_id, $widget_typ, $locator, $context, &$changed ) {
-            if ( ( $node['id'] ?? '' ) !== $widget_id ) {
-                return;
-            }
-            if ( ( $node['elType'] ?? '' ) !== 'widget' ) {
-                return;
-            }
-            if ( ( $node['widgetType'] ?? '' ) !== $widget_typ ) {
+        self::walk_mutable( $tree, function ( array &$node ) use ( $unit, $context, &$changed ) {
+            if ( $changed || ( $node['id'] ?? '' ) !== $unit['widget_id'] || ( $node['elType'] ?? '' ) !== 'widget' ) {
                 return;
             }
 
-            if ( $widget_typ === 'video' ) {
+            if ( $unit['kind'] === 'video' ) {
                 $node    = self::rewrite_video_widget( $node, $context );
                 $changed = true;
                 return;
             }
 
-            if ( $widget_typ === 'html' || $widget_typ === 'text-editor' ) {
-                $key  = $widget_typ === 'html' ? 'html' : 'editor';
-                $html = (string) ( $node['settings'][ $key ] ?? '' );
-                if ( $html === '' ) {
-                    return;
-                }
-                $target_idx = isset( $locator['iframe_index'] ) ? (int) $locator['iframe_index'] : 0;
-                $new_html   = self::rewrite_iframe_in_html( $html, $target_idx, $context );
-                if ( $new_html !== $html ) {
-                    $node['settings'][ $key ] = $new_html;
-                    $changed                  = true;
-                }
+            $setting  = $unit['widget_type'] === 'html' ? 'html' : 'editor';
+            $html     = (string) ( $node['settings'][ $setting ] ?? '' );
+            $new_html = self::rewrite_iframe_at( $html, $unit['iframe_index'], $context );
+            if ( $new_html !== $html ) {
+                $node['settings'][ $setting ] = $new_html;
+                $changed                      = true;
             }
         } );
 
@@ -164,6 +173,69 @@ final class Elementor_Strategy implements Strategy_Interface {
         }
 
         return self::encode( $tree );
+    }
+
+    public static function unit_fingerprint( array $unit ): ?string {
+        return $unit['kind'] === 'video' ? $unit['text'] : $unit['src'];
+    }
+
+    /**
+     * @return array<string, array> Units keyed by widget id (Video widgets) or "id:index" (iframes).
+     */
+    private static function units( array $tree ): array {
+        $units = [];
+        self::walk( $tree, function ( array $node ) use ( &$units ) {
+            if ( ( $node['elType'] ?? '' ) !== 'widget' ) {
+                return;
+            }
+            $widget_type = (string) ( $node['widgetType'] ?? '' );
+            $widget_id   = $node['id'] ?? '';
+            $settings    = $node['settings'] ?? [];
+            if ( ! is_string( $widget_id ) || $widget_id === '' || ! is_array( $settings ) ) {
+                return;
+            }
+
+            if ( $widget_type === 'video' || $widget_type === self::LIVID_WIDGET_TYPE ) {
+                $found = $widget_type === 'video' ? self::scan_video_widget( $settings ) : null;
+
+                $units[ $widget_id ] = [
+                    'kind'        => 'video',
+                    'widget_id'   => $widget_id,
+                    'widget_type' => $widget_type,
+                    'vimeo_id'    => $found['vimeo_id'] ?? null,
+                    'field'       => $found['field'] ?? null,
+                    'text'        => $found['text'] ?? null,
+                    'livid_url'   => $widget_type === self::LIVID_WIDGET_TYPE ? (string) ( $settings['url'] ?? '' ) : '',
+                    'src'         => null,
+                ];
+                return;
+            }
+
+            if ( $widget_type === 'html' || $widget_type === 'text-editor' ) {
+                $html = $widget_type === 'html'
+                    ? (string) ( $settings['html'] ?? '' )
+                    : (string) ( $settings['editor'] ?? '' );
+                if ( $html === '' ) {
+                    return;
+                }
+                $processor = new \WP_HTML_Tag_Processor( $html );
+                $idx       = 0;
+                while ( $processor->next_tag( 'iframe' ) ) {
+                    $src = $processor->get_attribute( 'src' );
+
+                    $units[ $widget_id . ':' . $idx ] = [
+                        'kind'         => 'iframe',
+                        'widget_id'    => $widget_id,
+                        'widget_type'  => $widget_type,
+                        'iframe_index' => $idx,
+                        'src'          => is_string( $src ) ? $src : null,
+                        'text'         => null,
+                    ];
+                    $idx++;
+                }
+            }
+        } );
+        return $units;
     }
 
     // ---------------------------------------------------------------
@@ -182,7 +254,7 @@ final class Elementor_Strategy implements Strategy_Interface {
      *   3. The untouched default placeholder — ignored, so YouTube/Dailymotion
      *      widgets carrying the stock vimeo_url aren't migrated by mistake.
      *
-     * @return array{vimeo_id:string}|null
+     * @return array{vimeo_id:string, field:string, text:string}|null
      */
     private static function scan_video_widget( array $settings ): ?array {
         $video_type = (string) ( $settings['video_type'] ?? '' );
@@ -190,13 +262,13 @@ final class Elementor_Strategy implements Strategy_Interface {
         $youtube_url = (string) ( $settings['youtube_url'] ?? '' );
 
         // 1. An explicit Vimeo <iframe> in either URL field is authoritative.
-        foreach ( [ $vimeo_url, $youtube_url ] as $value ) {
+        foreach ( [ 'vimeo_url' => $vimeo_url, 'youtube_url' => $youtube_url ] as $field => $value ) {
             if ( stripos( $value, '<iframe' ) === false ) {
                 continue;
             }
             $id = Vimeo_Url_Parser::find_id_in_text( $value );
             if ( $id !== null ) {
-                return [ 'vimeo_id' => $id ];
+                return [ 'vimeo_id' => $id, 'field' => $field, 'text' => $value ];
             }
         }
 
@@ -204,7 +276,7 @@ final class Elementor_Strategy implements Strategy_Interface {
         if ( $video_type === 'vimeo' && $vimeo_url !== '' ) {
             $id = Vimeo_Url_Parser::find_id_in_text( $vimeo_url );
             if ( $id !== null && $id !== self::ELEMENTOR_DEFAULT_VIMEO_ID ) {
-                return [ 'vimeo_id' => $id ];
+                return [ 'vimeo_id' => $id, 'field' => 'vimeo_url', 'text' => $vimeo_url ];
             }
         }
 
@@ -247,42 +319,17 @@ final class Elementor_Strategy implements Strategy_Interface {
     // ---------------------------------------------------------------
 
     /**
-     * @return string[] Map of iframe index → vimeo ID, for iframes whose src
-     *                  is a Vimeo URL.
+     * Replace the src of the iframe at absolute position $target_index with
+     * the Livid player URL, carrying over universal params. The position has
+     * already been verified by Unit_Locator::resolve().
      */
-    private static function scan_iframes_in_html( string $html ): array {
-        $out       = [];
+    private static function rewrite_iframe_at( string $html, int $target_index, Rewrite_Context $context ): string {
         $processor = new \WP_HTML_Tag_Processor( $html );
         $index     = 0;
         while ( $processor->next_tag( 'iframe' ) ) {
-            $src = $processor->get_attribute( 'src' );
-            if ( ! is_string( $src ) ) {
-                continue;
-            }
-            $vimeo_id = Vimeo_Url_Parser::extract_id( $src );
-            if ( $vimeo_id !== null ) {
-                $out[ $index ] = $vimeo_id;
-            }
-            $index++;
-        }
-        return $out;
-    }
-
-    /**
-     * Replace the src of the Nth Vimeo iframe inside $html with the Livid
-     * player URL, carrying over universal params. Other iframes left alone.
-     */
-    private static function rewrite_iframe_in_html( string $html, int $target_iframe_index, Rewrite_Context $context ): string {
-        $processor = new \WP_HTML_Tag_Processor( $html );
-        $index     = 0;
-        while ( $processor->next_tag( 'iframe' ) ) {
-            $src = $processor->get_attribute( 'src' );
-            if ( ! is_string( $src ) || Vimeo_Url_Parser::extract_id( $src ) === null ) {
-                continue;
-            }
-            if ( $index === $target_iframe_index ) {
-                $new_src = self::transfer_universal_params( $src, $context->get_livid_player_url() );
-                $processor->set_attribute( 'src', $new_src );
+            if ( $index === $target_index ) {
+                $src = (string) $processor->get_attribute( 'src' );
+                $processor->set_attribute( 'src', self::transfer_universal_params( $src, $context->get_livid_player_url() ) );
                 return $processor->get_updated_html();
             }
             $index++;

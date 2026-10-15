@@ -10,9 +10,10 @@ WordPress plugin that registers Livid as an oEmbed provider and migrates existin
 - **Gutenberg block** — A first-class **Livid Video** block in the embed category.
 - **Elementor widget** — A first-class **Livid Video** widget, plus Livid URL support in the background Video Link control.
 - **WPBakery element** — A **Livid Video** element and a general-purpose `[livid_video]` shortcode, plus Livid URL support in the row/section/column background video control.
-- **Bricks element** — A **Livid Video** element registered from the plugin (no child theme needed), plus Livid URL support in Bricks' background video and lightbox video controls.
+- **Bricks element** — A **Livid Video** element registered from the plugin (no child theme needed), plus Livid URL support in Bricks' background video and lightbox video controls and in the native Video element's **File URL** / dynamic-data source (including ACF values inside templates and popups), with Bricks' poster click-to-load, iframe title, builder preview and pause-on-popup-close behaviour matched.
 - **Slider Revolution** — Livid as a video type in Slider Revolution 7 video layers and slide backgrounds, with full playback control (autoplay, loop, start/end, volume, mute, next-slide-on-end) driven over the embed's Player.js API.
 - **LearnDash LMS** — Livid lesson and topic embeds work with LearnDash video progression, including resume tracking and completion at the natural end of playback.
+- **Sensei LMS** — Livid iframes in lesson content support required-video completion, automatic lesson completion, and tab-away pausing through Sensei's progression hooks. Tested against Sensei 4.26.4. Course settings and per-block required/optional overrides are respected, including lessons with other supported video providers. Completion requires the player's natural `ended` event; looping videos do not complete lessons. This does not add support for Sensei interactive-video overlays or migrate Sensei-specific custom fields.
 - **Vimeo Migration** — Scan post content, page-builder data (Elementor, WPBakery, Bricks), and LearnDash lesson/topic progression URLs for Vimeo embeds, select which to migrate via the Livid platform, and rewrite them in-place as background jobs.
 
 ## Installation
@@ -57,17 +58,32 @@ Each embed format has a dedicated strategy class that knows how to find and rewr
 └────────────┘     └──────────────────┘     └────────────────┘
 ```
 
-1. **Scan** — Admin clicks "Start Scan". An Action Scheduler job queries posts whose `post_content LIKE '%vimeo%'`, whose supported builder meta contains `vimeo`, plus LearnDash lesson/topic posts, in batches of 500. Each post is run through every applicable strategy's `scan()` method — each strategy declares the source it reads via `get_source()` (`post_content`, `meta:<key>`, `meta_serialized:<key>`, or the API-backed `learndash_setting:lesson_video_url`). Results are stored in `wp_options`.
+1. **Scan** — Admin clicks "Start Scan". An Action Scheduler job queries posts whose `post_content LIKE '%vimeo%'`, whose supported builder meta contains `vimeo`, plus LearnDash lesson/topic posts, in batches of 500. Each post is run through every applicable strategy's `scan()` method — each strategy declares the source it reads via `get_source()` (`post_content`, `meta:<key>`, `meta_serialized:<key>`, or the API-backed `learndash_setting:lesson_video_url`). Each batch's results are stored in their own non-autoloaded `wp_options` row (`Scan_Results`), so large scans never rewrite one growing blob.
 
-2. **Select** — The plugin builds a signed manifest of all found embeds and opens the Livid migration popup. The user picks which videos to migrate and (optionally) provides Livid video IDs. Livid confirms the selection and returns a single-use pickup token. The plugin makes a server-to-server call to retrieve the final mapping.
+2. **Select (V2)** — The plugin opens Livid's V2 popup (`/x-site-migration-v2`) and, once the popup advertises `protocolVersions: [2]`, sends `livid_manifest_start` with the scan id, the installation's persistent `siteIdentifier`, and the exact item count. The popup then requests manifest pages (`livid_manifest_page_request`, up to 500 items and a byte cap per page); the plugin serves them from the scan results (`Manifest_Page_Server`), caching page boundaries so retries return identical content. The user reviews the whole scan in the popup and confirms once. Livid revalidates the destinations and the popup sends the selected mappings back in pages (`livid_selection_page`, up to 250 per page). Each page is POSTed to the site's authenticated `livid_v2_stage_page` endpoint, which stages it durably (`Transfer_Receiver`) and only then is `livid_selection_page_received` posted to the popup. Nothing is rewritten until the final page is in and the unique mapping count equals `totalSelected`; at that point the transfer is recorded complete together with an Action Scheduler action (`livid_v2_schedule_transfer`) that turns the staged pages into replacement jobs. If the action is lost, `reconcile()` re-enqueues it from the admin page's polling. Replayed pages are acknowledged again without side effects, a page with different content under the same number is refused, reopening the popup and confirming again starts a new transfer id and discards the unfinished one, and a completed scan refuses a second transfer until a new search is run. All V2 state on the Livid side lives in the popup's memory: closing or reloading it means reviewing and confirming again.
+
+   If the Livid deployment does not serve the V2 route (no ready message, or one without protocol 2), the admin page offers an explicit "Use the classic flow instead" button. The plugin never switches protocols mid-transfer.
+
+   **Select (classic, V1)** — The plugin builds a signed manifest of the found embeds and opens the original Livid popup. The user picks which videos to migrate. Livid confirms the selection and returns a single-use pickup token. The plugin makes a server-to-server call to retrieve the final mapping.
+
+   Large classic scans are handed over in pages (`Manifest_Pager`). Pages are sized by the encoded size of their signed refs so that both the manifest (10 MiB limit) and the confirm step, which posts every selected ref back through a 1 MiB body limit, stay well under Livid's limits — roughly 1,800 embeds per page. The popup window is reused for each page; every page's selection is queued into the same run, so one progress bar covers the whole migration. A page with nothing to confirm can be skipped from the admin page.
 
 3. **Migrate** — One Action Scheduler job is enqueued per embed (grouped per post). Each job loads the post, reads the strategy's declared source, calls the appropriate strategy's `rewrite()` method, and writes the result back to `post_content` (via `wp_update_post`, with a revision tagged by run ID), to supported builder meta, or to LearnDash through `learndash_update_setting()`. Sources outside `post_content` get an immutable, non-autoloaded pre-write snapshot keyed by run, post, and source.
+
+### Locators
+
+Every match a strategy emits carries a locator, and a locator is verified before anything is rewritten (`Unit_Locator`):
+
+- **Position** is the embed's place among *all* units of its kind in document order — every iframe, every embed block, every `[embed]` shortcode — not just the Vimeo ones. Migrating a sibling, or a YouTube embed sitting before the target, never shifts it. Builder widgets are addressed by their stable element id, plus an absolute iframe index inside HTML widgets.
+- **Fingerprint** is the exact original source: the iframe `src`, the block URL, the shortcode text, the widget field value.
+- **At rewrite time** the strategy accepts exactly two outcomes at the saved position: the unit still matches the fingerprint (rewrite it), or it already holds this item's Livid replacement (done; a replay after a crash writes nothing). One exception is allowed: if the original was unique in the content when scanned and is unique now, it simply moved and is rewritten where it is. Anything else raises `Locator_Conflict_Exception`; the migrator records the conflict, counts it separately, lists the post on the completion screen, and writes nothing. It never falls back to "the first embed with this Vimeo ID", which is what previously let an unselected duplicate be rewritten.
+- **Legacy locators** from scans made by earlier plugin versions carry no `locator_version`. The migrator relocates those by re-scanning for the Vimeo ID, exactly as before, so jobs already queued when the plugin is updated finish unchanged.
 
 ### Rewrite Details
 
 - **Gutenberg blocks** are rewritten using `parse_blocks()` → mutate attrs/innerHTML → `serialize_blocks()`. This correctly handles WordPress's JSON encoding in block comments (e.g. `\u0026` for `&`).
 - **Iframes** are rewritten using `WP_HTML_Tag_Processor` for surgical `src` attribute replacement. Vimeo query parameters (`autoplay`, `loop`, `muted`, etc.) are carried over to the Livid player URL.
-- **Bare URLs** and **shortcodes** use targeted string replacement with offset-based locators.
+- **Bare URLs** and **shortcodes** use targeted string replacement at the verified unit's current offset.
 - **Elementor widgets** are rewritten by parsing `_elementor_data`, walking the element tree, and mutating the target widget by its stable `id`. Video widgets are converted to the first-class `livid-video` widget (settings re-mapped); HTML and Text Editor widgets keep their type but get their iframe `src` swapped. Elementor's per-post CSS cache is invalidated after the write.
 - **WPBakery** `[vc_video]` shortcodes are converted to `[livid_video]`; Vimeo iframes inside `[vc_raw_html]`/`[vc_raw_js]` blocks are swapped within the base64-encoded payload.
 - **Bricks elements** are rewritten by walking the serialized element list in `_bricks_page_content_2` and mutating the target element by its stable `id`. Video elements are converted to the first-class `livid-video` element (settings re-mapped, underscore-prefixed style settings preserved); rich-text elements keep their type but get their iframe `src` swapped. Signature-verified code elements are deliberately skipped.
@@ -141,6 +157,11 @@ includes/
     class-embed-match.php          # DTO: scan result for one embed
     class-rewrite-context.php      # DTO: Livid URLs + run metadata
     class-manifest-builder.php     # Builds signed manifest for Livid API
+    class-manifest-pager.php       # V1: splits scan results into manifest pages sized to Livid's limits
+    class-manifest-page-server.php # V2: serves manifest pages to the popup within its item/byte caps
+    class-scan-results.php         # Per-batch wp_options storage for scan results
+    class-transfer-receiver.php    # V2: durable staging of selection pages, completion, crash-safe scheduling
+    class-transfer-exception.php   # V2: a page the receiver refuses (code + retryable)
     class-selection-processor.php  # Validates pickup response, enqueues jobs
     class-livid-url-validator.php  # Enforces the signed pickup URL origin/path contract
     class-migration-backup.php     # Immutable snapshots for non-revisioned sources
@@ -152,6 +173,7 @@ includes/
     jobs/
       class-scan-job.php           # Action Scheduler: batch scan
       class-migrate-job.php        # Action Scheduler: single embed rewrite
+      class-transfer-schedule-job.php # Action Scheduler: V2 transfer -> replacement jobs
     strategies/
       interface-strategy.php       # Strategy_Interface
       class-iframe-strategy.php
@@ -167,7 +189,7 @@ includes/
 assets/
   js/livid-admin.js                # Admin UI: scan, popup coordinator, progress
   js/livid-elementor-background.js # Livid URLs in Elementor background videos
-  js/livid-bricks-frontend.js      # Livid URLs in Bricks background/lightbox videos
+  js/livid-bricks-frontend.js      # Livid URLs in Bricks background/lightbox videos (File URL videos are swapped server-side in bricks/class-bootstrap.php)
   css/livid-admin.css              # Admin styles
 tests/
   bootstrap.php                    # Loads real WP core from roots/wordpress-no-content
@@ -186,3 +208,10 @@ php vendor/bin/phpunit
 Tests load real WordPress implementations of `parse_blocks`, `serialize_blocks`, `WP_HTML_Tag_Processor`, and the block parser from `roots/wordpress-no-content`. Only a thin shim layer is used for functions that require a full WP runtime (`get_post`, `get_option`, `wp_remote_post`, etc.).
 
 Each strategy has golden-file tests: an `input.html` fixture containing Vimeo embeds and an `expected.html` fixture showing the correct post-migration output. Idempotence is also verified — running a rewrite twice produces the same result.
+
+Sensei adapter regression tests run with `node --test tests/js/livid-sensei.test.mjs`.
+To also exercise the upstream Sensei completion manager, download
+`assets/js/frontend/course-video/video-blocks-manager.js` from the
+`Automattic/sensei` tag `version/4.26.4` and set `SENSEI_MANAGER_SOURCE` to its
+local path when running the test. The upstream file is evaluated without
+behavior changes (only its ES-module import/export syntax is removed).

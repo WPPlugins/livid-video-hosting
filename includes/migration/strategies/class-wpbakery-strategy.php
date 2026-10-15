@@ -4,7 +4,7 @@ namespace Livid\Migration\Strategies;
 
 use Livid\Migration\Embed_Match;
 use Livid\Migration\Rewrite_Context;
-use Livid\Migration\Rewrite_Exception;
+use Livid\Migration\Unit_Locator;
 use Livid\Migration\Vimeo_Url_Parser;
 
 /**
@@ -51,74 +51,45 @@ final class Wpbakery_Strategy implements Strategy_Interface {
         return 'post_content';
     }
 
+    /**
+     * Units are every vc_video element and every iframe inside every raw
+     * HTML/JS block, numbered per shortcode tag in document order. A
+     * migrated element still counts, so later indexes do not move.
+     */
     public function scan( int $post_id, string $post_content ): array {
-        if ( $post_content === '' ) {
-            return [];
-        }
-        if (
-            stripos( $post_content, '[vc_video' ) === false &&
-            stripos( $post_content, '[vc_raw_html' ) === false &&
-            stripos( $post_content, '[vc_raw_js' ) === false
-        ) {
-            return [];
-        }
+        $units        = self::units( $post_content );
+        $fingerprints = array_map( [ self::class, 'unit_fingerprint' ], $units );
+        $matches      = [];
 
-        $regex = '/' . get_shortcode_regex( self::TAGS ) . '/';
-        if ( ! preg_match_all( $regex, $post_content, $all, PREG_SET_ORDER | PREG_OFFSET_CAPTURE ) ) {
-            return [];
-        }
-
-        $matches = [];
-        foreach ( $all as $m ) {
-            // Escaped shortcode: [[vc_video]] renders literally — skip.
-            if ( ( $m[1][0] ?? '' ) === '[' && ( $m[6][0] ?? '' ) === ']' ) {
+        foreach ( $units as $unit ) {
+            $fingerprint = self::unit_fingerprint( $unit );
+            if ( $fingerprint === null ) {
+                continue;
+            }
+            $vimeo_id = Vimeo_Url_Parser::extract_id( $fingerprint );
+            if ( $vimeo_id === null ) {
                 continue;
             }
 
-            $full   = $m[0][0];
-            $offset = $m[0][1];
-            $tag    = $m[2][0];
-
-            if ( $tag === 'vc_video' ) {
-                $embed = $this->scan_video_element( $m[3][0] ?? '' );
-                if ( $embed === null ) {
-                    continue;
-                }
-                $matches[] = new Embed_Match(
-                    wp_generate_uuid4(),
-                    $post_id,
-                    $this->get_type(),
-                    $embed,
-                    [
-                        'element'          => 'vc_video',
-                        'shortcode_offset' => $offset,
-                        'shortcode_length' => strlen( $full ),
-                    ],
-                    [ 'label' => sprintf( 'WPBakery Video element (video %s)', $embed ) ]
-                );
-                continue;
+            $locator = [
+                'element'         => $unit['tag'],
+                'shortcode_index' => $unit['shortcode_index'],
+            ];
+            if ( $unit['kind'] === 'iframe' ) {
+                $locator['iframe_index'] = $unit['iframe_index'];
+                $label                   = sprintf( 'WPBakery %s block iframe (video %s)', $unit['tag'], $vimeo_id );
+            } else {
+                $label = sprintf( 'WPBakery Video element (video %s)', $vimeo_id );
             }
 
-            // vc_raw_html | vc_raw_js
-            $html = self::decode_raw( $m[5][0] ?? '' );
-            if ( $html === null ) {
-                continue;
-            }
-            foreach ( self::scan_vimeo_iframes( $html ) as $iframe_index => $vimeo_id ) {
-                $matches[] = new Embed_Match(
-                    wp_generate_uuid4(),
-                    $post_id,
-                    $this->get_type(),
-                    $vimeo_id,
-                    [
-                        'element'          => $tag,
-                        'shortcode_offset' => $offset,
-                        'shortcode_length' => strlen( $full ),
-                        'iframe_index'     => $iframe_index,
-                    ],
-                    [ 'label' => sprintf( 'WPBakery %s block iframe (video %s)', $tag, $vimeo_id ) ]
-                );
-            }
+            $matches[] = new Embed_Match(
+                wp_generate_uuid4(),
+                $post_id,
+                $this->get_type(),
+                $vimeo_id,
+                $locator + Unit_Locator::fields( $fingerprint, $fingerprints ),
+                [ 'label' => $label ]
+            );
         }
 
         return $matches;
@@ -130,45 +101,139 @@ final class Wpbakery_Strategy implements Strategy_Interface {
         Rewrite_Context $context
     ): string {
         $locator = $match->get_locator();
-        $offset  = $locator['shortcode_offset'] ?? null;
-        $length  = $locator['shortcode_length'] ?? null;
-        $element = $locator['element'] ?? '';
+        $units   = self::units( $post_content );
 
-        if ( ! is_int( $offset ) || ! is_int( $length ) ) {
-            throw new Rewrite_Exception( 'Missing shortcode_offset/shortcode_length in locator' );
-        }
+        $key = self::unit_key(
+            (string) ( $locator['element'] ?? '' ),
+            (int) ( $locator['shortcode_index'] ?? -1 ),
+            isset( $locator['iframe_index'] ) ? (int) $locator['iframe_index'] : null
+        );
 
-        $existing = substr( $post_content, $offset, $length );
-        if ( stripos( $existing, '[' . $element ) !== 0 ) {
+        $target = Unit_Locator::resolve(
+            $locator,
+            $key,
+            $units,
+            [ self::class, 'unit_fingerprint' ],
+            static function ( array $unit ) use ( $context ) {
+                return $unit['kind'] === 'video'
+                    ? Unit_Locator::is_watch_replacement( $unit['link'], $context )
+                    : Unit_Locator::is_player_replacement( $unit['src'], $context );
+            }
+        );
+        if ( $target === null ) {
             return $post_content;
         }
 
-        if ( $element === 'vc_video' ) {
+        $unit     = $units[ $target ];
+        $existing = $unit['text'];
+
+        if ( $unit['kind'] === 'video' ) {
             $replacement = self::rewrite_video_element( $existing, $context );
         } else {
-            $iframe_index = isset( $locator['iframe_index'] ) ? (int) $locator['iframe_index'] : 0;
-            $replacement  = self::rewrite_raw_block( $existing, $element, $iframe_index, $context );
+            $replacement = self::rewrite_raw_block( $existing, $unit['tag'], $unit['iframe_index'], $context );
         }
 
         if ( $replacement === null || $replacement === $existing ) {
             return $post_content;
         }
 
-        return substr_replace( $post_content, $replacement, $offset, $length );
+        return substr_replace( $post_content, $replacement, $unit['offset'], strlen( $existing ) );
+    }
+
+    public static function unit_fingerprint( array $unit ): ?string {
+        if ( $unit['kind'] === 'video' ) {
+            return $unit['link'] !== '' ? $unit['link'] : null;
+        }
+        return is_string( $unit['src'] ) ? $unit['src'] : null;
+    }
+
+    private static function unit_key( string $tag, int $shortcode_index, ?int $iframe_index ): string {
+        return $iframe_index === null
+            ? "{$tag}#{$shortcode_index}"
+            : "{$tag}#{$shortcode_index}:{$iframe_index}";
+    }
+
+    /**
+     * @return array<string, array> Units keyed by tag, per-tag ordinal and (for raw blocks) iframe index.
+     */
+    private static function units( string $post_content ): array {
+        $units = [];
+        if ( $post_content === '' ) {
+            return $units;
+        }
+        if (
+            stripos( $post_content, '[vc_video' ) === false &&
+            stripos( $post_content, '[vc_raw_html' ) === false &&
+            stripos( $post_content, '[vc_raw_js' ) === false
+        ) {
+            return $units;
+        }
+
+        $regex = '/' . get_shortcode_regex( self::TAGS ) . '/';
+        if ( ! preg_match_all( $regex, $post_content, $all, PREG_SET_ORDER | PREG_OFFSET_CAPTURE ) ) {
+            return $units;
+        }
+
+        $counts = [];
+        foreach ( $all as $m ) {
+            // Escaped shortcode: [[vc_video]] renders literally — skip.
+            if ( ( $m[1][0] ?? '' ) === '[' && ( $m[6][0] ?? '' ) === ']' ) {
+                continue;
+            }
+
+            $full   = $m[0][0];
+            $offset = $m[0][1];
+            $tag    = $m[2][0];
+            $n      = $counts[ $tag ] ?? 0;
+
+            $counts[ $tag ] = $n + 1;
+
+            if ( $tag === 'vc_video' ) {
+                $atts = shortcode_parse_atts( $m[3][0] ?? '' );
+                $link = is_array( $atts ) ? (string) ( $atts['link'] ?? '' ) : '';
+
+                $units[ self::unit_key( $tag, $n, null ) ] = [
+                    'kind'            => 'video',
+                    'tag'             => $tag,
+                    'shortcode_index' => $n,
+                    'offset'          => $offset,
+                    'text'            => $full,
+                    'link'            => $link,
+                    'src'             => null,
+                    'iframe_index'    => null,
+                ];
+                continue;
+            }
+
+            $html = self::decode_raw( $m[5][0] ?? '' );
+            if ( $html === null ) {
+                continue;
+            }
+            $processor = new \WP_HTML_Tag_Processor( $html );
+            $idx       = 0;
+            while ( $processor->next_tag( 'iframe' ) ) {
+                $src = $processor->get_attribute( 'src' );
+
+                $units[ self::unit_key( $tag, $n, $idx ) ] = [
+                    'kind'            => 'iframe',
+                    'tag'             => $tag,
+                    'shortcode_index' => $n,
+                    'offset'          => $offset,
+                    'text'            => $full,
+                    'link'            => '',
+                    'src'             => is_string( $src ) ? $src : null,
+                    'iframe_index'    => $idx,
+                ];
+                $idx++;
+            }
+        }
+
+        return $units;
     }
 
     // ---------------------------------------------------------------
     // vc_video
     // ---------------------------------------------------------------
-
-    private function scan_video_element( string $attr_string ): ?string {
-        $atts = shortcode_parse_atts( $attr_string );
-        $link = is_array( $atts ) ? (string) ( $atts['link'] ?? '' ) : '';
-        if ( $link === '' ) {
-            return null;
-        }
-        return Vimeo_Url_Parser::extract_id( $link );
-    }
 
     private static function rewrite_video_element( string $existing, Rewrite_Context $context ): ?string {
         if ( ! preg_match( '/\blink\s*=\s*(["\'])(.*?)\1/i', $existing, $lm ) ) {
@@ -239,26 +304,6 @@ final class Wpbakery_Strategy implements Strategy_Interface {
     // ---------------------------------------------------------------
     // iframe scan/rewrite (operates on decoded markup)
     // ---------------------------------------------------------------
-
-    /**
-     * @return string[] absolute iframe index → Vimeo ID, for Vimeo iframes only.
-     */
-    private static function scan_vimeo_iframes( string $html ): array {
-        $out       = [];
-        $processor = new \WP_HTML_Tag_Processor( $html );
-        $index     = 0;
-        while ( $processor->next_tag( 'iframe' ) ) {
-            $src = $processor->get_attribute( 'src' );
-            if ( is_string( $src ) ) {
-                $vimeo_id = Vimeo_Url_Parser::extract_id( $src );
-                if ( $vimeo_id !== null ) {
-                    $out[ $index ] = $vimeo_id;
-                }
-            }
-            $index++;
-        }
-        return $out;
-    }
 
     /**
      * Swap the src of the iframe at absolute position $target_index for the

@@ -4,7 +4,7 @@ namespace Livid\Migration\Strategies;
 
 use Livid\Migration\Embed_Match;
 use Livid\Migration\Rewrite_Context;
-use Livid\Migration\Rewrite_Exception;
+use Livid\Migration\Unit_Locator;
 use Livid\Migration\Vimeo_Url_Parser;
 
 final class Iframe_Strategy implements Strategy_Interface {
@@ -21,13 +21,16 @@ final class Iframe_Strategy implements Strategy_Interface {
         return 'post_content';
     }
 
+    /**
+     * Units are every <iframe> in the content, Vimeo or not, so the index of
+     * a Vimeo iframe does not move when a sibling is migrated or when a
+     * YouTube iframe precedes it.
+     */
     public function scan( int $post_id, string $post_content ): array {
-        $matches   = [];
-        $processor = new \WP_HTML_Tag_Processor( $post_content );
-        $index     = 0;
+        $srcs    = self::iframe_srcs( $post_content );
+        $matches = [];
 
-        while ( $processor->next_tag( 'iframe' ) ) {
-            $src = $processor->get_attribute( 'src' );
+        foreach ( $srcs as $index => $src ) {
             if ( ! is_string( $src ) ) {
                 continue;
             }
@@ -41,10 +44,9 @@ final class Iframe_Strategy implements Strategy_Interface {
                 $post_id,
                 $this->get_type(),
                 $vimeo_id,
-                [ 'iframe_index' => $index ],
+                [ 'iframe_index' => $index ] + Unit_Locator::fields( $src, $srcs ),
                 [ 'label' => sprintf( 'Iframe embed (video %s)', $vimeo_id ) ]
             );
-            $index++;
         }
 
         return $matches;
@@ -56,29 +58,49 @@ final class Iframe_Strategy implements Strategy_Interface {
         Rewrite_Context $context
     ): string {
         $locator = $match->get_locator();
-        $target  = $locator['iframe_index'] ?? null;
-        if ( ! is_int( $target ) ) {
-            throw new Rewrite_Exception( 'Missing iframe_index in locator' );
+        $srcs    = self::iframe_srcs( $post_content );
+
+        $target = Unit_Locator::resolve(
+            $locator,
+            (int) ( $locator['iframe_index'] ?? -1 ),
+            $srcs,
+            static function ( $src ) {
+                return is_string( $src ) ? $src : null;
+            },
+            static function ( $src ) use ( $context ) {
+                return Unit_Locator::is_player_replacement( $src, $context );
+            }
+        );
+        if ( $target === null ) {
+            return $post_content;
         }
 
         $processor = new \WP_HTML_Tag_Processor( $post_content );
         $index     = 0;
-
         while ( $processor->next_tag( 'iframe' ) ) {
-            $src = $processor->get_attribute( 'src' );
-            if ( ! is_string( $src ) || Vimeo_Url_Parser::extract_id( $src ) === null ) {
-                continue;
-            }
             if ( $index === $target ) {
+                $src     = (string) $processor->get_attribute( 'src' );
                 $new_src = self::transfer_universal_params( $src, $context->get_livid_player_url() );
                 $processor->set_attribute( 'src', $new_src );
-                $html = $processor->get_updated_html();
-                return self::strip_vimeo_player_script( $html );
+                return self::strip_vimeo_player_script( $processor->get_updated_html() );
             }
             $index++;
         }
 
         return $post_content;
+    }
+
+    /**
+     * @return array<int, string|null> src of every iframe, in document order.
+     */
+    private static function iframe_srcs( string $html ): array {
+        $srcs      = [];
+        $processor = new \WP_HTML_Tag_Processor( $html );
+        while ( $processor->next_tag( 'iframe' ) ) {
+            $src    = $processor->get_attribute( 'src' );
+            $srcs[] = is_string( $src ) ? $src : null;
+        }
+        return $srcs;
     }
 
     /**

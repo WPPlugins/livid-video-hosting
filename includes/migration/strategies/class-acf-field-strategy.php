@@ -3,7 +3,9 @@
 namespace Livid\Migration\Strategies;
 
 use Livid\Migration\Embed_Match;
+use Livid\Migration\Locator_Conflict_Exception;
 use Livid\Migration\Rewrite_Context;
+use Livid\Migration\Unit_Locator;
 use Livid\Migration\Vimeo_Url_Parser;
 
 /**
@@ -98,7 +100,7 @@ final class Acf_Field_Strategy implements Strategy_Interface, Meta_Keys_Provider
                     'field_key'  => $def['key'],
                     'kind'       => $kind,
                     'match_text' => $match_text,
-                ],
+                ] + Unit_Locator::fields( $match_text, array_fill( 0, max( 1, substr_count( $value, $match_text ) ), $match_text ) ),
                 [
                     'label' => $def['label'],
                     'field' => $def['label'],
@@ -114,13 +116,23 @@ final class Acf_Field_Strategy implements Strategy_Interface, Meta_Keys_Provider
         $locator    = $match->get_locator();
         $kind       = $locator['kind'] ?? 'url';
         $match_text = (string) ( $locator['match_text'] ?? '' );
+        $livid_id   = self::livid_id_from_url( $context->get_livid_url() );
+        $replace    = $kind === 'id' ? $livid_id : $context->get_livid_url();
 
         if ( $match_text === '' || strpos( $content, $match_text ) === false ) {
-            return $content;
+            if ( ! Unit_Locator::is_v2( $locator ) ) {
+                return $content;
+            }
+            // Verified locator: the original is gone. Either this exact
+            // replacement is already in place (a replay), or the field was
+            // edited and a human needs to look.
+            if ( $replace !== '' && strpos( $content, $replace ) !== false ) {
+                return $content;
+            }
+            throw new Locator_Conflict_Exception( 'The ACF field no longer holds the Vimeo reference found when the site was searched' );
         }
 
         if ( $kind === 'id' ) {
-            $livid_id = self::livid_id_from_url( $context->get_livid_url() );
             return $livid_id === '' ? $content : str_replace( $match_text, $livid_id, $content );
         }
 

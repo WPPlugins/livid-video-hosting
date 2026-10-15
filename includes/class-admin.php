@@ -6,9 +6,14 @@ defined( 'ABSPATH' ) || exit;
 
 use Livid\Migration\Livid_Client;
 use Livid\Migration\Manifest_Builder;
+use Livid\Migration\Manifest_Page_Server;
+use Livid\Migration\Manifest_Pager;
 use Livid\Migration\Pickup_Exception;
+use Livid\Migration\Scan_Results;
 use Livid\Migration\Scanner;
 use Livid\Migration\Selection_Processor;
+use Livid\Migration\Transfer_Exception;
+use Livid\Migration\Transfer_Receiver;
 use Livid\Migration\Jobs\Scan_Job;
 
 final class Admin {
@@ -22,23 +27,36 @@ final class Admin {
     /** @var Manifest_Builder */
     private $manifest_builder;
 
+    /** @var Manifest_Pager */
+    private $pager;
+
     /** @var Livid_Client */
     private $livid_client;
 
     /** @var Selection_Processor */
     private $selection_processor;
 
+    /** @var Manifest_Page_Server */
+    private $page_server;
+
+    /** @var Transfer_Receiver */
+    private $transfer_receiver;
+
     public function __construct(
         Scanner $scanner,
         Manifest_Builder $manifest_builder,
         Livid_Client $livid_client,
-        Selection_Processor $selection_processor
+        Selection_Processor $selection_processor,
+        Transfer_Receiver $transfer_receiver
     ) {
         $this->scanner             = $scanner;
         $this->scan_job            = new Scan_Job( $scanner );
         $this->manifest_builder    = $manifest_builder;
+        $this->pager               = new Manifest_Pager( $manifest_builder );
+        $this->page_server         = new Manifest_Page_Server( $manifest_builder );
         $this->livid_client        = $livid_client;
         $this->selection_processor = $selection_processor;
+        $this->transfer_receiver   = $transfer_receiver;
 
         add_action( 'admin_menu', [ $this, 'add_admin_menu' ] );
         add_action( 'admin_enqueue_scripts', [ $this, 'enqueue_scripts' ] );
@@ -81,6 +99,8 @@ final class Admin {
             'nonce'         => wp_create_nonce( 'livid_admin_nonce' ),
             'livid_web_url' => Config::web_url(),
             'popup_url'     => Config::popup_url(),
+            'popup_v2_url'  => Config::popup_v2_url(),
+            'plugin_version' => LIVID_VERSION,
         ] );
     }
 
@@ -122,6 +142,11 @@ final class Admin {
                         <div class="livid-progress-bar" style="width: 0%"></div>
                     </div>
                     <p class="livid-progress-text">Checking progress&hellip;</p>
+                    <div id="livid-continue-actions" class="livid-continue-actions" style="display: none;">
+                        <p id="livid-continue-text"></p>
+                        <button type="button" class="button button-primary" id="livid-continue-btn">Choose the next batch in Livid</button>
+                        <button type="button" class="button" id="livid-skip-page-btn">Skip this batch</button>
+                    </div>
                     <button type="button" class="button livid-cancel-btn" id="livid-cancel-btn">Stop</button>
                 </div>
 
@@ -173,6 +198,9 @@ final class Admin {
                         <button type="button" class="button button-primary" id="livid-migrate-btn">
                             Choose videos in Livid
                         </button>
+                        <button type="button" class="button" id="livid-v1-fallback-btn" style="display: none;">
+                            Use the classic flow instead
+                        </button>
                     </div>
                 </div>
 
@@ -180,6 +208,7 @@ final class Admin {
                     <h3>All set</h3>
                     <p id="livid-migration-stats"></p>
                     <p id="livid-migration-notice" class="description"></p>
+                    <div id="livid-migration-conflicts"></div>
                     <button type="button" class="button" id="livid-rescan-btn">Scan again</button>
                 </div>
 
@@ -229,6 +258,142 @@ final class Admin {
         add_action( 'wp_ajax_livid_pickup_selection', [ $this, 'ajax_pickup_selection' ] );
         add_action( 'wp_ajax_livid_migration_progress', [ $this, 'ajax_migration_progress' ] );
         add_action( 'wp_ajax_livid_cancel_migration', [ $this, 'ajax_cancel_migration' ] );
+        add_action( 'wp_ajax_livid_skip_page', [ $this, 'ajax_skip_page' ] );
+        add_action( 'wp_ajax_livid_v2_scan_info', [ $this, 'ajax_v2_scan_info' ] );
+        add_action( 'wp_ajax_livid_v2_manifest_page', [ $this, 'ajax_v2_manifest_page' ] );
+        add_action( 'wp_ajax_livid_v2_stage_page', [ $this, 'ajax_v2_stage_page' ] );
+    }
+
+    // ── V2: popup-owned review, plugin-owned staging ──────────────────────
+
+    /**
+     * What the admin JS needs to open the V2 popup and send the start message.
+     */
+    public function ajax_v2_scan_info(): void {
+        check_ajax_referer( 'livid_admin_nonce', 'nonce' );
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( [ 'message' => 'You need to be an administrator to do that.' ], 403 );
+        }
+
+        $run_id = self::read_request_string( 'run_id' );
+        if ( empty( $run_id ) ) {
+            wp_send_json_error( [ 'message' => 'Something went wrong. Refresh the page and try again.' ], 400 );
+        }
+
+        $total = Scan_Results::count( $run_id );
+        if ( $total === 0 ) {
+            wp_send_json_error( [ 'message' => 'We couldn\'t find the scan. Run a new search and try again.' ], 404 );
+        }
+
+        $this->transfer_receiver->reconcile( $run_id );
+        $transfer = $this->transfer_receiver->transfer( $run_id );
+        if ( $transfer !== null && $transfer['status'] === 'complete' ) {
+            wp_send_json_error( [
+                'message' => 'This scan has already been sent to your site. Run a new search to migrate more videos.',
+                'code'    => 'scan_complete',
+            ], 409 );
+        }
+
+        wp_send_json_success( [
+            'scan_id'         => $run_id,
+            'total_items'     => $total,
+            'site_identifier' => Config::site_identifier(),
+            'display_name'    => get_bloginfo( 'name' ) . ' (' . wp_parse_url( home_url(), PHP_URL_HOST ) . ')',
+            'plugin_version'  => LIVID_VERSION,
+            'popup_v2_url'    => Config::popup_v2_url(),
+            'popup_url'       => Config::popup_url(),
+        ] );
+    }
+
+    /**
+     * One manifest page for the popup, within its item and byte caps.
+     */
+    public function ajax_v2_manifest_page(): void {
+        check_ajax_referer( 'livid_admin_nonce', 'nonce' );
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( [ 'message' => 'You need to be an administrator to do that.' ], 403 );
+        }
+
+        $run_id    = self::read_request_string( 'run_id' );
+        $page      = self::read_request_string( 'page' );
+        $max_items = self::read_request_string( 'max_items' );
+        $max_bytes = self::read_request_string( 'max_bytes' );
+        if ( empty( $run_id ) || ! is_numeric( $page ) || ! is_numeric( $max_items ) || ! is_numeric( $max_bytes ) ) {
+            wp_send_json_error( [ 'message' => 'Something went wrong. Refresh the page and try again.' ], 400 );
+        }
+
+        $site_context = [
+            'displayName'    => get_bloginfo( 'name' ) . ' (' . wp_parse_url( home_url(), PHP_URL_HOST ) . ')',
+            'siteIdentifier' => Config::site_identifier(),
+        ];
+
+        try {
+            $result = $this->page_server->page( $run_id, (int) $page, (int) $max_items, (int) $max_bytes, $site_context );
+        } catch ( \OutOfRangeException $e ) {
+            wp_send_json_error( [ 'message' => $e->getMessage(), 'code' => 'page_out_of_order' ], 409 );
+        } catch ( \RuntimeException $e ) {
+            wp_send_json_error( [ 'message' => $e->getMessage(), 'code' => 'scan_not_found' ], 404 );
+        }
+
+        wp_send_json_success( [
+            'page'   => $result['page'],
+            'items'  => $result['items'],
+            'offset' => $result['offset'],
+            'total'  => $result['total'],
+        ] );
+    }
+
+    /**
+     * Durably stage one selection page from the popup. The JS acknowledges
+     * the page to Livid only after this returns success.
+     */
+    public function ajax_v2_stage_page(): void {
+        check_ajax_referer( 'livid_admin_nonce', 'nonce' );
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( [ 'message' => 'You need to be an administrator to do that.' ], 403 );
+        }
+
+        $run_id         = self::read_request_string( 'run_id' );
+        $transfer_id    = self::read_request_string( 'transfer_id' );
+        $page           = self::read_request_string( 'page' );
+        $total_selected = self::read_request_string( 'total_selected' );
+        $final_page     = self::read_request_string( 'final_page' );
+        // phpcs:ignore WordPress.Security.NonceVerification.Missing
+        $selection_json = isset( $_POST['selection'] ) ? wp_unslash( $_POST['selection'] ) : '';
+
+        if ( empty( $run_id ) || empty( $transfer_id ) || ! is_numeric( $page ) || ! is_numeric( $total_selected ) || ! is_string( $selection_json ) ) {
+            wp_send_json_error( [ 'message' => 'Something went wrong. Refresh the page and try again.', 'code' => 'invalid_request' ], 400 );
+        }
+
+        $selection = json_decode( $selection_json, true );
+        if ( ! is_array( $selection ) ) {
+            wp_send_json_error( [ 'message' => 'The selection page could not be read.', 'code' => 'invalid_request' ], 400 );
+        }
+
+        try {
+            $result = $this->transfer_receiver->stage(
+                $run_id,
+                $transfer_id,
+                (int) $page,
+                (int) $total_selected,
+                in_array( $final_page, [ '1', 'true' ], true ),
+                $selection,
+                get_current_user_id()
+            );
+        } catch ( Transfer_Exception $e ) {
+            wp_send_json_error( [
+                'message'   => $e->getMessage(),
+                'code'      => $e->get_error_code(),
+                'retryable' => $e->is_retryable(),
+            ], $e->is_retryable() ? 503 : 409 );
+        }
+
+        if ( ! empty( $result['complete'] ) ) {
+            update_option( 'livid_active_run_id', $run_id );
+            $this->dispatch_queue();
+        }
+
+        wp_send_json_success( $result );
     }
 
     public function ajax_start_scan(): void {
@@ -298,17 +463,20 @@ final class Admin {
             wp_send_json_error( [ 'message' => 'Something went wrong. Refresh the page and try again.' ], 400 );
         }
 
-        $results  = get_option( "livid_scan_{$run_id}", [] );
+        $total    = Scan_Results::count( $run_id );
         $warnings = get_option( "livid_scan_{$run_id}_warnings", [] );
 
         wp_send_json_success( [
-            'matches'  => $results,
-            'warnings' => $warnings,
+            'total'      => $total,
+            'page_count' => $total > 0 ? $this->pager->page_count( $run_id ) : 0,
+            'warnings'   => $warnings,
         ] );
     }
 
     /**
-     * Build the manifest from stored scan results. Called by JS before opening the popup.
+     * Build the manifest for one page of the stored scan results. Called by JS
+     * before opening (or re-pointing) the popup. Without an explicit `page`
+     * the next page not yet handed to Livid is used.
      */
     public function ajax_get_manifest(): void {
         check_ajax_referer( 'livid_admin_nonce', 'nonce' );
@@ -321,9 +489,19 @@ final class Admin {
             wp_send_json_error( [ 'message' => 'Something went wrong. Refresh the page and try again.' ], 400 );
         }
 
-        $results = get_option( "livid_scan_{$run_id}", [] );
-        if ( empty( $results ) ) {
+        if ( Scan_Results::count( $run_id ) === 0 ) {
             wp_send_json_error( [ 'message' => 'We couldn\'t find the scan. Run a new search and try again.' ], 404 );
+        }
+
+        $requested = self::read_request_string( 'page' );
+        $page      = $requested === '' ? $this->pager->next_page( $run_id ) : (int) $requested;
+        if ( $page === null ) {
+            wp_send_json_error( [ 'message' => 'Every batch has already been sent to Livid.' ], 409 );
+        }
+
+        $results = $this->pager->page_matches( $run_id, $page );
+        if ( empty( $results ) ) {
+            wp_send_json_error( [ 'message' => 'That batch doesn\'t exist. Refresh the page and try again.' ], 404 );
         }
 
         $target_env = $this->target_env_for_migration();
@@ -336,7 +514,15 @@ final class Admin {
         $manifest = $this->manifest_builder->build( $results, $site_context );
         $manifest['targetEnv'] = $target_env;
 
-        wp_send_json_success( [ 'manifest' => $manifest ] );
+        wp_send_json_success( array_merge(
+            [
+                'manifest'    => $manifest,
+                'page'        => $page,
+                'page_items'  => count( $results ),
+                'total_items' => Scan_Results::count( $run_id ),
+            ],
+            $this->page_state( $run_id )
+        ) );
     }
 
     /**
@@ -354,6 +540,18 @@ final class Admin {
 
         if ( empty( $session_id ) || empty( $pickup_token ) ) {
             wp_send_json_error( [ 'message' => 'Something didn\'t come through. Close the Livid window and try again from this page.' ], 400 );
+        }
+
+        // Paged flow: the JS tells us which scan run and page this session
+        // belongs to. A resume only knows the session id, so fall back to the
+        // page remembered when that session was first picked up.
+        $run_id = self::read_request_string( 'run_id' );
+        $page   = self::read_request_string( 'page' );
+        $page   = ( $run_id !== '' && $page !== '' && is_numeric( $page ) ) ? (int) $page : null;
+        if ( $run_id !== '' && $page !== null ) {
+            $this->pager->remember_session( $run_id, $session_id, $page );
+        } elseif ( $run_id !== '' ) {
+            $page = $this->pager->page_for_session( $run_id, $session_id );
         }
 
         try {
@@ -377,7 +575,8 @@ final class Admin {
 
         $result = $this->selection_processor->process(
             $pickup_response,
-            get_current_user_id()
+            get_current_user_id(),
+            $run_id !== '' ? $run_id : null
         );
 
         if ( $result['queued_count'] === 0 ) {
@@ -387,10 +586,36 @@ final class Admin {
             ], 422 );
         }
 
+        if ( $run_id !== '' && $page !== null ) {
+            $this->pager->mark_done( $run_id, $page );
+        }
+
         update_option( 'livid_active_run_id', $result['run_id'] );
         $this->dispatch_queue();
 
-        wp_send_json_success( $result );
+        wp_send_json_success( array_merge( $result, $this->page_state( $result['run_id'] ) ) );
+    }
+
+    /**
+     * Mark a manifest page as handled without migrating it. Needed when a page
+     * contains no videos that exist in Livid yet: the popup can't confirm an
+     * empty selection, and the run would otherwise never reach the next page.
+     */
+    public function ajax_skip_page(): void {
+        check_ajax_referer( 'livid_admin_nonce', 'nonce' );
+        if ( ! current_user_can( 'manage_options' ) ) {
+            wp_send_json_error( [ 'message' => 'You need to be an administrator to do that.' ], 403 );
+        }
+
+        $run_id = self::read_request_string( 'run_id' );
+        $page   = self::read_request_string( 'page' );
+        if ( empty( $run_id ) || $page === '' || ! is_numeric( $page ) ) {
+            wp_send_json_error( [ 'message' => 'Something went wrong. Refresh the page and try again.' ], 400 );
+        }
+
+        $this->pager->mark_done( $run_id, (int) $page );
+
+        wp_send_json_success( $this->page_state( $run_id ) );
     }
 
     public function ajax_migration_progress(): void {
@@ -404,6 +629,8 @@ final class Admin {
             wp_send_json_error( [ 'message' => 'Something went wrong. Refresh the page and try again.' ], 400 );
         }
 
+        $this->transfer_receiver->reconcile( $run_id );
+
         $status = get_option( "livid_run_{$run_id}_status", 'unknown' );
         $group  = "livid-migration-{$run_id}";
 
@@ -412,7 +639,14 @@ final class Admin {
         $jobs_pending  = \as_get_scheduled_actions( [ 'group' => $group, 'status' => \ActionScheduler_Store::STATUS_PENDING, 'per_page' => 0 ], 'ids' );
         $jobs_running  = \as_get_scheduled_actions( [ 'group' => $group, 'status' => \ActionScheduler_Store::STATUS_RUNNING, 'per_page' => 0 ], 'ids' );
 
-        if ( count( $jobs_pending ) === 0 && count( $jobs_running ) === 0 && $status === 'migrating' ) {
+        $page_state = $this->page_state( $run_id );
+
+        if (
+            count( $jobs_pending ) === 0
+            && count( $jobs_running ) === 0
+            && $status === 'migrating'
+            && $page_state['next_page'] === null
+        ) {
             update_option( "livid_run_{$run_id}_status", 'complete' );
             delete_option( 'livid_active_run_id' );
             $status = 'complete';
@@ -421,15 +655,18 @@ final class Admin {
         $embed_total = (int) get_option( "livid_run_{$run_id}_embed_total", 0 );
         $embed_done  = (int) get_option( "livid_run_{$run_id}_embed_done", 0 );
         $embed_fail  = (int) get_option( "livid_run_{$run_id}_embed_failed", 0 );
+        $conflicts   = (int) get_option( "livid_run_{$run_id}_embed_conflict", 0 );
         $dropped     = (int) get_option( "livid_run_{$run_id}_dropped", 0 );
 
-        wp_send_json_success( [
+        wp_send_json_success( array_merge( [
             'status'   => $status,
-            'complete' => $embed_done,
-            'failed'   => $embed_fail + $dropped,
-            'dropped'  => $dropped,
-            'total'    => $embed_total + $dropped,
-        ] );
+            'complete'       => $embed_done,
+            'failed'         => $embed_fail + $dropped + $conflicts,
+            'dropped'        => $dropped,
+            'conflicts'      => $conflicts,
+            'conflict_items' => $status === 'complete' ? $this->conflict_items( $run_id ) : [],
+            'total'          => $embed_total + $dropped,
+        ], $page_state ) );
     }
 
     public function ajax_cancel_migration(): void {
@@ -446,6 +683,8 @@ final class Admin {
         update_option( "livid_run_{$run_id}_status", 'cancelled' );
         update_option( "livid_run_{$run_id}_cancelled", true );
         delete_option( 'livid_active_run_id' );
+        $this->transfer_receiver->discard( $run_id );
+        $this->page_server->forget( $run_id );
 
         wp_send_json_success( [ 'cancelled' => true ] );
     }
@@ -458,6 +697,53 @@ final class Admin {
      */
     private function target_env_for_migration(): string {
         return Config::migration_target_env();
+    }
+
+    /**
+     * Embeds a strategy refused to touch because it could not identify them
+     * safely (see Unit_Locator), with the post to check. Nothing was changed
+     * for these; the admin fixes them by hand or runs a new search.
+     *
+     * @return array<int, array{post_id:int,title:string,edit_link:string,reason:string,vimeo_id:string}>
+     */
+    private function conflict_items( string $run_id ): array {
+        $conflicts = get_option( "livid_run_{$run_id}_conflicts", [] );
+        if ( ! is_array( $conflicts ) ) {
+            return [];
+        }
+
+        $items = [];
+        foreach ( array_slice( $conflicts, 0, 100 ) as $conflict ) {
+            $post_id = (int) ( $conflict['post_id'] ?? 0 );
+            $post    = $post_id > 0 ? get_post( $post_id ) : null;
+            $items[] = [
+                'post_id'   => $post_id,
+                'title'     => $post && $post->post_title !== '' ? $post->post_title : "(post {$post_id})",
+                'edit_link' => $post ? (string) get_edit_post_link( $post_id, 'raw' ) : '',
+                'reason'    => (string) ( $conflict['reason'] ?? '' ),
+                'vimeo_id'  => (string) ( $conflict['vimeo_id'] ?? '' ),
+            ];
+        }
+        return $items;
+    }
+
+    /**
+     * Where the paged hand-off to Livid stands for a run. Runs that never had
+     * scan results (legacy single-manifest runs) report no pages and no next page.
+     *
+     * @return array{page_count:int,pages_done:int,next_page:int|null}
+     */
+    private function page_state( string $run_id ): array {
+        // A V2 transfer hands the whole scan over in one popup session, so
+        // there are no outstanding V1 pages to continue.
+        if ( $this->transfer_receiver->transfer( $run_id ) !== null ) {
+            return [ 'page_count' => 0, 'pages_done' => 0, 'next_page' => null ];
+        }
+        return [
+            'page_count' => $this->pager->page_count( $run_id ),
+            'pages_done' => count( $this->pager->pages_done( $run_id ) ),
+            'next_page'  => $this->pager->next_page( $run_id ),
+        ];
     }
 
     private function dispatch_queue(): void {

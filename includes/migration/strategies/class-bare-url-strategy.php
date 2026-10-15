@@ -4,37 +4,30 @@ namespace Livid\Migration\Strategies;
 
 use Livid\Migration\Embed_Match;
 use Livid\Migration\Rewrite_Context;
-use Livid\Migration\Rewrite_Exception;
+use Livid\Migration\Unit_Locator;
 use Livid\Migration\Vimeo_Url_Parser;
 
+/**
+ * Migrates Vimeo URLs that stand alone so WordPress auto-embeds them: a URL
+ * on its own line, the sole content of a <p>, or a paragraph block holding
+ * nothing but the URL.
+ *
+ * Units are every standalone URL of any host, in document order, plus (in
+ * classic content) every [vimeo] shortcode. Rewriting a URL swaps it for
+ * another and keeps the line or paragraph, and the shortcode strategy turns
+ * a migrated [vimeo] shortcode into a standalone URL line, so counting both
+ * kinds keeps every index stable no matter which strategy runs first.
+ */
 final class Bare_Url_Strategy implements Strategy_Interface {
 
-    private const VIMEO_URL_LINE_PATTERN = '{
-        ^                                   # start of line
-        (\s*)                               # (1) optional leading whitespace
-        (https?://                          # (2) the URL
-            (?:www\.)?
-            (?:player\.)?
-            vimeo\.com
-            /[^\s<>"\']+                    # path + query
-        )
-        (\s*)                               # (3) optional trailing whitespace
-        $                                   # end of line
-    }xm';
+    /** A URL that is the only thing on its line. */
+    private const URL_LINE_PATTERN = '{^\s*(https?://[^\s<>"\']+)\s*$}m';
 
-    /** Matches <p>VIMEO_URL</p> where the URL is the sole content. */
-    private const VIMEO_URL_IN_P_PATTERN = '{
-        <p[^>]*>                            # opening <p> (with optional attributes)
-        \s*
-        (https?://                          # (1) the URL
-            (?:www\.)?
-            (?:player\.)?
-            vimeo\.com
-            /[^\s<>"\']+
-        )
-        \s*
-        </p>                                # closing </p>
-    }xi';
+    /** <p>URL</p> where the URL is the sole content. */
+    private const URL_IN_P_PATTERN = '{<p[^>]*>\s*(https?://[^\s<>"\']+)\s*</p>}i';
+
+    /** A whole string that is nothing but a URL. */
+    private const URL_ONLY_PATTERN = '{^https?://[^\s<>"\']+$}';
 
     public function get_type(): string {
         return 'bare_url';
@@ -45,10 +38,30 @@ final class Bare_Url_Strategy implements Strategy_Interface {
     }
 
     public function scan( int $post_id, string $post_content ): array {
-        if ( has_blocks( $post_content ) ) {
-            return $this->scan_block_content( $post_id, $post_content );
+        $units   = self::units( $post_content );
+        $urls    = array_column( $units, 'url' );
+        $matches = [];
+
+        foreach ( $units as $index => $unit ) {
+            if ( $unit['kind'] !== 'url' ) {
+                continue;
+            }
+            $vimeo_id = Vimeo_Url_Parser::extract_id( $unit['url'] );
+            if ( $vimeo_id === null ) {
+                continue;
+            }
+
+            $matches[] = new Embed_Match(
+                wp_generate_uuid4(),
+                $post_id,
+                $this->get_type(),
+                $vimeo_id,
+                [ 'url_index' => $index ] + Unit_Locator::fields( $unit['url'], $urls ),
+                [ 'label' => sprintf( '%s (video %s)', $unit['label'], $vimeo_id ) ]
+            );
         }
-        return $this->scan_classic_content( $post_id, $post_content );
+
+        return $matches;
     }
 
     public function rewrite(
@@ -56,81 +69,78 @@ final class Bare_Url_Strategy implements Strategy_Interface {
         Embed_Match $match,
         Rewrite_Context $context
     ): string {
-        $locator    = $match->get_locator();
-        $url_offset = $locator['url_offset'] ?? null;
-        $url_length = $locator['url_length'] ?? null;
+        $locator = $match->get_locator();
+        $units   = self::units( $post_content );
 
-        if ( ! is_int( $url_offset ) || ! is_int( $url_length ) ) {
-            throw new Rewrite_Exception( 'Missing url_offset/url_length in locator' );
-        }
-
-        $existing_url = substr( $post_content, $url_offset, $url_length );
-
-        if ( Vimeo_Url_Parser::extract_id( $existing_url ) === null ) {
-            // Already migrated or content shifted — no-op.
+        $target = Unit_Locator::resolve(
+            $locator,
+            (int) ( $locator['url_index'] ?? -1 ),
+            $units,
+            static function ( array $unit ) {
+                return $unit['kind'] === 'url' ? $unit['url'] : null;
+            },
+            static function ( array $unit ) use ( $context ) {
+                return $unit['kind'] === 'url' && Unit_Locator::is_watch_replacement( $unit['url'], $context );
+            }
+        );
+        if ( $target === null ) {
             return $post_content;
         }
 
+        $unit        = $units[ $target ];
         $new_content = substr_replace(
             $post_content,
             $context->get_livid_url(),
-            $url_offset,
-            $url_length
+            $unit['offset'],
+            strlen( $unit['url'] )
         );
 
-        $this->clear_oembed_cache( $match->get_post_id(), $existing_url );
+        $this->clear_oembed_cache( $match->get_post_id(), $unit['url'] );
 
         return $new_content;
     }
 
     /**
-     * Scan Gutenberg content for paragraph or freeform blocks whose only
-     * content is a Vimeo URL. Freeform blocks (blockName === null) hold
-     * classic content that appears between block delimiters.
+     * Every standalone URL in the content, in document order. Classic
+     * content also lists [vimeo] shortcodes, which the shortcode strategy
+     * rewrites into standalone URL lines.
+     *
+     * @return array<int, array{kind: string, offset: int, url: string, label: string}>
      */
-    private function scan_block_content( int $post_id, string $post_content ): array {
-        $blocks      = parse_blocks( $post_content );
-        $matches     = [];
+    private static function units( string $post_content ): array {
+        if ( has_blocks( $post_content ) ) {
+            $found = self::units_in_block_content( $post_content );
+        } else {
+            $found = self::units_in_fragment( $post_content, 0, $post_content, false );
+            if ( preg_match_all( Vimeo_Shortcode_Strategy::PATTERN, $post_content, $shortcodes, PREG_OFFSET_CAPTURE ) ) {
+                foreach ( $shortcodes[0] as $m ) {
+                    $found[] = [ 'kind' => 'shortcode', 'offset' => $m[1], 'url' => '', 'label' => '[vimeo] shortcode' ];
+                }
+            }
+        }
+
+        $by_offset = [];
+        foreach ( $found as $unit ) {
+            $unit['kind']                = $unit['kind'] ?? 'url';
+            $by_offset[ $unit['offset'] ] = $unit;
+        }
+        ksort( $by_offset );
+        return array_values( $by_offset );
+    }
+
+    /**
+     * Block content: paragraph blocks whose only content is a URL, plus
+     * freeform (classic) chunks between blocks. URLs inside other blocks,
+     * such as the wrapper of a core/embed block, are not standalone.
+     */
+    private static function units_in_block_content( string $post_content ): array {
+        $units       = [];
         $search_from = 0;
 
-        foreach ( $blocks as $block ) {
-            $inner_html = $block['innerHTML'] ?? '';
-
-            if ( $block['blockName'] !== 'core/paragraph' && $block['blockName'] !== null ) {
-                if ( ! empty( $inner_html ) ) {
-                    $pos = strpos( $post_content, $inner_html, $search_from );
-                    if ( $pos !== false ) {
-                        $search_from = $pos + strlen( $inner_html );
-                    }
-                }
-                continue;
-            }
-
-            if ( $block['blockName'] === null ) {
-                $line_matches = $this->extract_urls_from_classic( $post_id, $inner_html, $post_content, $search_from );
-                $matches      = array_merge( $matches, $line_matches );
-                if ( ! empty( $inner_html ) ) {
-                    $pos = strpos( $post_content, $inner_html, $search_from );
-                    if ( $pos !== false ) {
-                        $search_from = $pos + strlen( $inner_html );
-                    }
-                }
-                continue;
-            }
-
-            $inner = trim( wp_strip_all_tags( $inner_html ) );
-            if ( empty( $inner ) ) {
-                continue;
-            }
-
-            $vimeo_id = Vimeo_Url_Parser::extract_id( $inner );
-            if ( $vimeo_id === null ) {
-                if ( ! empty( $inner_html ) ) {
-                    $pos = strpos( $post_content, $inner_html, $search_from );
-                    if ( $pos !== false ) {
-                        $search_from = $pos + strlen( $inner_html );
-                    }
-                }
+        foreach ( parse_blocks( $post_content ) as $block ) {
+            $name       = $block['blockName'];
+            $inner_html = (string) ( $block['innerHTML'] ?? '' );
+            if ( $inner_html === '' ) {
                 continue;
             }
 
@@ -138,146 +148,66 @@ final class Bare_Url_Strategy implements Strategy_Interface {
             if ( $block_pos === false ) {
                 continue;
             }
-            $url_pos_in_block = strpos( $inner_html, $inner );
-            if ( $url_pos_in_block === false ) {
-                continue;
-            }
-            $offset = $block_pos + $url_pos_in_block;
             $search_from = $block_pos + strlen( $inner_html );
 
-            $matches[] = new Embed_Match(
-                wp_generate_uuid4(),
-                $post_id,
-                $this->get_type(),
-                $vimeo_id,
-                [ 'url_offset' => $offset, 'url_length' => strlen( $inner ) ],
-                [ 'label' => sprintf( 'Bare URL (video %s)', $vimeo_id ) ]
-            );
+            if ( $name === null ) {
+                $units = array_merge( $units, self::units_in_fragment( $inner_html, $block_pos, $post_content, true ) );
+                continue;
+            }
+            if ( $name !== 'core/paragraph' ) {
+                continue;
+            }
+
+            $inner = trim( wp_strip_all_tags( $inner_html ) );
+            if ( $inner === '' || ! preg_match( self::URL_ONLY_PATTERN, $inner ) ) {
+                continue;
+            }
+            $url_pos = strpos( $inner_html, $inner );
+            if ( $url_pos === false ) {
+                continue;
+            }
+
+            $units[] = [
+                'offset' => $block_pos + $url_pos,
+                'url'    => $inner,
+                'label'  => 'Bare URL in paragraph block',
+            ];
         }
 
-        return $matches;
+        return $units;
     }
 
     /**
-     * Extract Vimeo URLs from a classic/freeform HTML fragment. Matches both
-     * own-line bare URLs and URLs that are the sole content of a <p> tag
-     * (which WordPress auto-embeds at render time).
+     * Classic HTML: URLs on their own line, and (for freeform chunks inside
+     * block content) URLs that are the sole content of a <p>.
      */
-    private function extract_urls_from_classic( int $post_id, string $html, string $post_content, int $search_from = 0 ): array {
-        $matches  = [];
-        $seen_ids = [];
+    private static function units_in_fragment( string $html, int $base, string $post_content, bool $include_p ): array {
+        $units = [];
 
-        // Own-line bare URLs (not inside any tag).
-        if ( preg_match_all( self::VIMEO_URL_LINE_PATTERN, $html, $all_matches, PREG_OFFSET_CAPTURE ) ) {
-            foreach ( $all_matches[2] as $m ) {
-                $url = $m[0];
-
-                $vimeo_id = Vimeo_Url_Parser::extract_id( $url );
-                if ( $vimeo_id === null ) {
+        if ( preg_match_all( self::URL_LINE_PATTERN, $html, $line_matches, PREG_OFFSET_CAPTURE ) ) {
+            foreach ( $line_matches[1] as $m ) {
+                $offset = $base + $m[1];
+                if ( self::is_inside_tag( $post_content, $offset ) ) {
                     continue;
                 }
-
-                $offset = strpos( $post_content, $url, $search_from );
-                if ( $offset === false ) {
-                    continue;
-                }
-
-                if ( $this->is_inside_tag( $post_content, $offset ) ) {
-                    continue;
-                }
-
-                $seen_ids[ $vimeo_id . '@' . $offset ] = true;
-
-                $matches[] = new Embed_Match(
-                    wp_generate_uuid4(),
-                    $post_id,
-                    $this->get_type(),
-                    $vimeo_id,
-                    [ 'url_offset' => $offset, 'url_length' => strlen( $url ) ],
-                    [ 'label' => sprintf( 'Bare URL (video %s)', $vimeo_id ) ]
-                );
+                $units[] = [ 'offset' => $offset, 'url' => $m[0], 'label' => 'Bare URL' ];
             }
         }
 
-        // URLs as sole content of a <p> tag (auto-embedded by WordPress).
-        if ( preg_match_all( self::VIMEO_URL_IN_P_PATTERN, $html, $p_matches, PREG_OFFSET_CAPTURE ) ) {
+        if ( $include_p && preg_match_all( self::URL_IN_P_PATTERN, $html, $p_matches, PREG_OFFSET_CAPTURE ) ) {
             foreach ( $p_matches[1] as $m ) {
-                $url = $m[0];
-
-                $vimeo_id = Vimeo_Url_Parser::extract_id( $url );
-                if ( $vimeo_id === null ) {
-                    continue;
-                }
-
-                $p_tag    = $p_matches[0][ array_search( $m, $p_matches[1], true ) ][0];
-                $p_offset = strpos( $post_content, $p_tag, $search_from );
-                if ( $p_offset === false ) {
-                    continue;
-                }
-
-                $url_in_p = strpos( $p_tag, $url );
-                $offset   = $p_offset + $url_in_p;
-
-                $key = $vimeo_id . '@' . $offset;
-                if ( isset( $seen_ids[ $key ] ) ) {
-                    continue;
-                }
-
-                $matches[] = new Embed_Match(
-                    wp_generate_uuid4(),
-                    $post_id,
-                    $this->get_type(),
-                    $vimeo_id,
-                    [ 'url_offset' => $offset, 'url_length' => strlen( $url ) ],
-                    [ 'label' => sprintf( 'Bare URL in paragraph (video %s)', $vimeo_id ) ]
-                );
+                $units[] = [ 'offset' => $base + $m[1], 'url' => $m[0], 'label' => 'Bare URL in paragraph' ];
             }
         }
 
-        return $matches;
-    }
-
-    /**
-     * Scan classic (non-block) content for own-line Vimeo URLs.
-     */
-    private function scan_classic_content( int $post_id, string $post_content ): array {
-        $matches = [];
-
-        if ( ! preg_match_all( self::VIMEO_URL_LINE_PATTERN, $post_content, $all_matches, PREG_OFFSET_CAPTURE ) ) {
-            return [];
-        }
-
-        foreach ( $all_matches[2] as $m ) {
-            $url    = $m[0];
-            $offset = $m[1];
-
-            $vimeo_id = Vimeo_Url_Parser::extract_id( $url );
-            if ( $vimeo_id === null ) {
-                continue;
-            }
-
-            if ( $this->is_inside_tag( $post_content, $offset ) ) {
-                continue;
-            }
-
-            $matches[] = new Embed_Match(
-                wp_generate_uuid4(),
-                $post_id,
-                $this->get_type(),
-                $vimeo_id,
-                [ 'url_offset' => $offset, 'url_length' => strlen( $url ) ],
-                [ 'label' => sprintf( 'Bare URL (video %s)', $vimeo_id ) ]
-            );
-        }
-
-        return $matches;
+        return $units;
     }
 
     /**
      * Rough check: is the given offset inside an HTML tag (e.g. <a href="...">),
      * <pre>, <code>, or an HTML comment?
      */
-    private function is_inside_tag( string $content, int $offset ): bool {
+    private static function is_inside_tag( string $content, int $offset ): bool {
         $before = substr( $content, 0, $offset );
 
         // Inside an HTML comment?
@@ -316,7 +246,6 @@ final class Bare_Url_Strategy implements Strategy_Interface {
             if ( strpos( $key, '_oembed_' ) !== 0 || strpos( $key, '_oembed_time_' ) === 0 ) {
                 continue;
             }
-            // Check if this cached oEmbed corresponds to the old URL
             $hash = substr( $key, strlen( '_oembed_' ) );
             delete_post_meta( $post_id, $key );
             delete_post_meta( $post_id, '_oembed_time_' . $hash );

@@ -31,25 +31,56 @@ final class Iframe_Renderer {
      * @param string $wrapper_attribute Pre-rendered HTML attributes for the wrapping <figure>.
      * @param string $inner_style       Optional CSS to inline on the .livid-video-embed div.
      *                                  Used (e.g.) to set --livid-aspect-ratio for non-16:9 ratios.
+     * @param string $web_url           Optional Livid origin to embed from; defaults to the
+     *                                  configured environment. Pass the origin of a pasted
+     *                                  URL so a livid.com link keeps working on staging/dev.
      */
-    public static function render( string $video_id, array $attributes, string $wrapper_attribute = '', string $inner_style = '' ): string {
-        $embed_url  = self::build_embed_url( $video_id, $attributes );
+    public static function render( string $video_id, array $attributes, string $wrapper_attribute = '', string $inner_style = '', string $web_url = '' ): string {
         $inner_attr = $inner_style !== '' ? sprintf( ' style="%s"', esc_attr( $inner_style ) ) : '';
 
         return sprintf(
-            '<figure %1$s><div class="livid-video-embed"%4$s><iframe src="%2$s" allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture; web-share" allowfullscreen referrerpolicy="strict-origin-when-cross-origin" sandbox="allow-scripts allow-same-origin allow-popups allow-presentation" loading="lazy" title="%3$s"></iframe></div></figure>',
+            '<figure %1$s><div class="livid-video-embed"%3$s>%2$s</div></figure>',
             $wrapper_attribute,
-            esc_url( $embed_url ),
-            esc_attr__( 'Livid video', 'livid' ),
+            self::iframe( $video_id, $attributes, $web_url ),
             $inner_attr
+        );
+    }
+
+    /**
+     * Render the bare <iframe>, for hosts that supply their own wrapper and
+     * sizing (e.g. Bricks' Video element, whose CSS positions any child
+     * iframe to fill the element box).
+     *
+     * @param string $video_id   Already-parsed Livid video ID.
+     * @param array  $attributes Boolean flags (autoplay, muted, …) and optional startAt.
+     * @param string $web_url    Optional Livid origin; see render().
+     * @param string $title      Accessible iframe title; defaults to "Livid video".
+     */
+    public static function iframe( string $video_id, array $attributes, string $web_url = '', string $title = '' ): string {
+        return sprintf(
+            '<iframe src="%1$s" %2$s></iframe>',
+            esc_url( self::build_embed_url( $video_id, $attributes, $web_url ) ),
+            self::iframe_attributes( $title )
+        );
+    }
+
+    /**
+     * The iframe's attributes other than src, pre-escaped. Exposed so a host
+     * can stage them on a click-to-load placeholder (Bricks copies every
+     * attribute of its preview element onto the iframe it creates).
+     */
+    public static function iframe_attributes( string $title = '' ): string {
+        return sprintf(
+            'allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture; web-share" allowfullscreen referrerpolicy="strict-origin-when-cross-origin" sandbox="allow-scripts allow-same-origin allow-popups allow-presentation" loading="lazy" title="%s"',
+            $title !== '' ? esc_attr( $title ) : esc_attr__( 'Livid video', 'livid' )
         );
     }
 
     /**
      * Build the iframe src URL from the video ID and user-configured options.
      */
-    public static function build_embed_url( string $video_id, array $attributes ): string {
-        $base = Config::web_url() . '/embed/' . rawurlencode( $video_id );
+    public static function build_embed_url( string $video_id, array $attributes, string $web_url = '' ): string {
+        $base = ( $web_url !== '' ? rtrim( $web_url, '/' ) : Config::web_url() ) . '/embed/' . rawurlencode( $video_id );
 
         $query = [];
         foreach ( self::BOOL_PARAM_MAP as $attr_key => $param_key ) {
@@ -72,35 +103,56 @@ final class Iframe_Renderer {
     /**
      * Resolve a video's aspect ratio (e.g. "9 / 16") from Livid's oEmbed
      * endpoint, so a non-16:9 video isn't letterboxed into the default box.
-     *
-     * The result is cached per video: dimensions never change, so a hit is
-     * served for a month and a miss (unreachable endpoint, unknown video) is
-     * remembered briefly to avoid blocking every render on the same failure.
      * Returns null when the ratio can't be determined; callers should then
      * fall back to the CSS default.
      */
-    public static function aspect_ratio( string $video_id ): ?string {
-        $cache_key = 'livid_ar_' . md5( Config::env() . '|' . $video_id );
-
-        $cached = get_transient( $cache_key );
-        if ( $cached !== false ) {
-            return $cached === '' ? null : $cached;
-        }
-
-        $ratio = self::fetch_aspect_ratio( $video_id );
-
-        set_transient( $cache_key, $ratio ?? '', $ratio ? MONTH_IN_SECONDS : HOUR_IN_SECONDS );
-
-        return $ratio;
+    public static function aspect_ratio( string $video_id, string $web_url = '' ): ?string {
+        return self::oembed_meta( $video_id, $web_url )['ratio'] ?? null;
     }
 
-    private static function fetch_aspect_ratio( string $video_id ): ?string {
+    /**
+     * The video's title from Livid's oEmbed endpoint, for an accessible
+     * iframe title. Null when unknown.
+     */
+    public static function title( string $video_id, string $web_url = '' ): ?string {
+        return self::oembed_meta( $video_id, $web_url )['title'] ?? null;
+    }
+
+    /**
+     * Cached oEmbed metadata (ratio, title) per video and origin. Dimensions
+     * and titles rarely change, so a hit is served for a month and a miss
+     * (unreachable endpoint, unknown video) is remembered briefly to avoid
+     * blocking every render on the same failure.
+     *
+     * @return array{ratio?:string,title?:string}
+     */
+    private static function oembed_meta( string $video_id, string $web_url = '' ): array {
+        $web_url   = $web_url !== '' ? rtrim( $web_url, '/' ) : Config::web_url();
+        $cache_key = 'livid_oembed_' . md5( $web_url . '|' . $video_id );
+
+        $cached = get_transient( $cache_key );
+        if ( is_array( $cached ) ) {
+            return $cached;
+        }
+
+        $meta = self::fetch_oembed_meta( $video_id, $web_url );
+
+        set_transient( $cache_key, $meta ?? [], $meta ? MONTH_IN_SECONDS : HOUR_IN_SECONDS );
+
+        return $meta ?? [];
+    }
+
+    private static function fetch_oembed_meta( string $video_id, string $web_url ): ?array {
+        // The configured environment may need a distinct server-reachable
+        // host (local dev); any other origin is reached directly.
+        $server = $web_url === Config::web_url() ? Config::server_web_url() : $web_url;
+
         $endpoint = add_query_arg(
             [
-                'url'    => Config::web_url() . '/embed/' . rawurlencode( $video_id ),
+                'url'    => $web_url . '/embed/' . rawurlencode( $video_id ),
                 'format' => 'json',
             ],
-            Config::server_web_url() . '/oembed'
+            $server . '/oembed'
         );
 
         $response = wp_safe_remote_get( $endpoint, [ 'timeout' => 4 ] );
@@ -113,13 +165,17 @@ final class Iframe_Renderer {
             return null;
         }
 
+        $meta   = [];
         $width  = isset( $data['width'] ) ? (int) $data['width'] : 0;
         $height = isset( $data['height'] ) ? (int) $data['height'] : 0;
-        if ( $width <= 0 || $height <= 0 ) {
-            return null;
+        if ( $width > 0 && $height > 0 ) {
+            $meta['ratio'] = $width . ' / ' . $height;
+        }
+        if ( isset( $data['title'] ) && is_string( $data['title'] ) && trim( $data['title'] ) !== '' ) {
+            $meta['title'] = trim( wp_strip_all_tags( $data['title'] ) );
         }
 
-        return $width . ' / ' . $height;
+        return $meta;
     }
 
     /**

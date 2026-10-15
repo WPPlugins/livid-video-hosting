@@ -3,6 +3,7 @@
 namespace Livid\Migration\Strategies;
 
 use Livid\Migration\Embed_Match;
+use Livid\Migration\Locator_Conflict_Exception;
 use Livid\Migration\Rewrite_Context;
 use Livid\Migration\Rewrite_Exception;
 use Livid\Migration\Vimeo_Url_Parser;
@@ -61,8 +62,9 @@ final class Learndash_Video_Strategy implements Strategy_Interface, Candidate_Po
                 $this->get_type(),
                 $vimeo_id,
                 [
-                    'setting'    => self::SETTING,
-                    'value_hash' => hash( 'sha256', $content ),
+                    'setting'         => self::SETTING,
+                    'value_hash'      => hash( 'sha256', $content ),
+                    'locator_version' => 2,
                 ],
                 [ 'label' => sprintf( 'LearnDash lesson/topic video progression (video %s)', $vimeo_id ) ]
             ),
@@ -94,12 +96,12 @@ final class Learndash_Video_Strategy implements Strategy_Interface, Candidate_Po
             || ! is_string( $locator['value_hash'] )
             || ! hash_equals( $locator['value_hash'], hash( 'sha256', $content ) )
         ) {
-            throw new Rewrite_Exception( 'LearnDash video URL changed after it was scanned' );
+            throw new Locator_Conflict_Exception( 'LearnDash video URL changed after it was scanned' );
         }
 
         $vimeo_id = self::extract_vimeo_id( $content );
         if ( $vimeo_id === null || $vimeo_id !== $match->get_vimeo_id() ) {
-            throw new Rewrite_Exception( 'LearnDash video target is no longer the scanned Vimeo video' );
+            throw new Locator_Conflict_Exception( 'LearnDash video target is no longer the scanned Vimeo video' );
         }
 
         return $player_url;

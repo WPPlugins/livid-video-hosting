@@ -4,6 +4,7 @@ namespace Livid\Migration\Jobs;
 
 defined( 'ABSPATH' ) || exit;
 
+use Livid\Migration\Scan_Results;
 use Livid\Migration\Scanner;
 use Livid\Migration\Strategies\Acf_Field_Strategy;
 use Livid\Migration\Strategies\Wpbakery_Strategy;
@@ -29,7 +30,7 @@ final class Scan_Job {
      */
     public function schedule( string $run_id ): void {
         update_option( "livid_run_{$run_id}_status", 'scanning' );
-        update_option( "livid_scan_{$run_id}", [] );
+        Scan_Results::reset( $run_id );
         update_option( "livid_scan_{$run_id}_warnings", [] );
 
         \as_enqueue_async_action(
@@ -202,9 +203,7 @@ final class Scan_Job {
             }
         }
 
-        $existing = get_option( "livid_scan_{$run_id}", [] );
-        $existing = array_merge( $existing, $batch_matches );
-        update_option( "livid_scan_{$run_id}", $existing, false );
+        Scan_Results::append( $run_id, $batch_matches );
         update_option( "livid_scan_{$run_id}_warnings", $warnings, false );
 
         if ( count( $post_ids ) === self::BATCH_SIZE ) {
