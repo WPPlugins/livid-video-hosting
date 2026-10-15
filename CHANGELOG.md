@@ -1,5 +1,11 @@
 # @livid/vimeo-migrator-wordpress
 
+## 2.0.0
+
+### Major Changes
+
+- e042de6: Fix Sensei mixed-provider lessons whose completion buttons remained blocked by stale click handlers. Track repeated Livid embeds independently so each required block must finish. Add a reproducible local WordPress/Sensei integration test setup and document completion settings, draft testing, migration recovery, and scan limitations.
+
 ## 1.9.1
 
 ### Patch Changes

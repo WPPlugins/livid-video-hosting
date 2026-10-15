@@ -13,6 +13,7 @@
     var required = new Map();
     var players = [];
     var completionTimer;
+    var checkingPrevention = false;
 
     function allComplete() {
         return Array.from(required.values()).every(function (done) { return done; });
@@ -24,7 +25,11 @@
     function updateButtons() {
         var complete = hooks.applyFilters('sensei.videoProgression.allCompleted', allComplete());
         if (!complete) {
-            if (!hooks.applyFilters('sensei.videoProgression.preventLessonCompletion', true)) return;
+            checkingPrevention = true;
+            var prevent;
+            try { prevent = hooks.applyFilters('sensei.videoProgression.preventLessonCompletion', true); }
+            finally { checkingPrevention = false; }
+            if (!prevent) return;
             buttons().forEach(function (button) {
                 button.disabled = true;
                 button.addEventListener('click', preventClick);
@@ -39,9 +44,18 @@
     // Include native Vimeo/YouTube/VideoPress videos in our completion decision.
     hooks.addAction('sensei.videoProgression.registerVideo', 'livid/sensei', function (video) {
         required.set(video.url, false);
+        if (players.length) updateButtons();
     });
     hooks.addAction('sensei.videoProgression.videoEnded', 'livid/sensei', function (video) {
         required.set(video.url, true);
+        if (players.length) updateButtons();
+    });
+    // Sensei's private click blocker can only be removed by its own player
+    // callbacks. With mixed providers, neither manager can remove the other's
+    // handler. Own the blocker for this lesson, while preserving third-party
+    // prevention filters and letting Sensei manage its native players normally.
+    hooks.addFilter('sensei.videoProgression.preventLessonCompletion', 'livid/sensei', function (prevent) {
+        return players.length && !checkingPrevention ? false : prevent;
     });
     ['allCompleted', 'allowLessonCompletion'].forEach(function (name) {
         hooks.addFilter('sensei.videoProgression.' + name, 'livid/sensei', function (allowed) {
@@ -59,7 +73,8 @@
             var block = iframe.closest('[data-sensei-is-required], [data-sensei-is-not-required]') || iframe.closest('figure') || iframe;
             var isRequired = block.hasAttribute('data-sensei-is-required') ||
                 (settings.courseVideoRequired && !block.hasAttribute('data-sensei-is-not-required'));
-            var key = url.origin + url.pathname;
+            // Required blocks are independent even when they embed the same video.
+            var key = url.origin + url.pathname + '#livid-sensei-' + players.length;
             var done = false;
             var ready = false;
             var pendingPause = false;

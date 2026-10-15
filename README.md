@@ -18,7 +18,7 @@ WordPress plugin that registers Livid as an oEmbed provider and migrates existin
 
 ## Installation
 
-Upload to `wp-content/plugins/livid/` and activate. Livid embeds work immediately. Migration is available under **Settings → Livid**.
+Install **Livid - Video Hosting** from WordPress.org, or upload the release ZIP under **Plugins → Add Plugin → Upload Plugin** and activate. The release installs under `wp-content/plugins/livid-video-hosting/`. Livid embeds work immediately. Migration is available under **Settings → Livid**.
 
 ## How Migration Works
 
@@ -58,7 +58,7 @@ Each embed format has a dedicated strategy class that knows how to find and rewr
 └────────────┘     └──────────────────┘     └────────────────┘
 ```
 
-1. **Scan** — Admin clicks "Start Scan". An Action Scheduler job queries posts whose `post_content LIKE '%vimeo%'`, whose supported builder meta contains `vimeo`, plus LearnDash lesson/topic posts, in batches of 500. Each post is run through every applicable strategy's `scan()` method — each strategy declares the source it reads via `get_source()` (`post_content`, `meta:<key>`, `meta_serialized:<key>`, or the API-backed `learndash_setting:lesson_video_url`). Each batch's results are stored in their own non-autoloaded `wp_options` row (`Scan_Results`), so large scans never rewrite one growing blob.
+1. **Scan** — Admin clicks "Find Vimeo videos" (or "Search again"). An Action Scheduler job queries posts whose `post_content LIKE '%vimeo%'`, whose supported builder meta contains `vimeo`, plus LearnDash lesson/topic posts, in batches of 500. Each post is run through every applicable strategy's `scan()` method — each strategy declares the source it reads via `get_source()` (`post_content`, `meta:<key>`, `meta_serialized:<key>`, or the API-backed `learndash_setting:lesson_video_url`). Each batch's results are stored in their own non-autoloaded `wp_options` row (`Scan_Results`), so large scans never rewrite one growing blob.
 
 2. **Select (V2)** — The plugin opens Livid's V2 popup (`/x-site-migration-v2`) and, once the popup advertises `protocolVersions: [2]`, sends `livid_manifest_start` with the scan id, the installation's persistent `siteIdentifier`, and the exact item count. The popup then requests manifest pages (`livid_manifest_page_request`, up to 500 items and a byte cap per page); the plugin serves them from the scan results (`Manifest_Page_Server`), caching page boundaries so retries return identical content. The user reviews the whole scan in the popup and confirms once. Livid revalidates the destinations and the popup sends the selected mappings back in pages (`livid_selection_page`, up to 250 per page). Each page is POSTed to the site's authenticated `livid_v2_stage_page` endpoint, which stages it durably (`Transfer_Receiver`) and only then is `livid_selection_page_received` posted to the popup. Nothing is rewritten until the final page is in and the unique mapping count equals `totalSelected`; at that point the transfer is recorded complete together with an Action Scheduler action (`livid_v2_schedule_transfer`) that turns the staged pages into replacement jobs. If the action is lost, `reconcile()` re-enqueues it from the admin page's polling. Replayed pages are acknowledged again without side effects, a page with different content under the same number is refused, reopening the popup and confirming again starts a new transfer id and discards the unfinished one, and a completed scan refuses a second transfer until a new search is run. All V2 state on the Livid side lives in the popup's memory: closing or reloading it means reviewing and confirming again.
 
@@ -94,6 +94,22 @@ Every match a strategy emits carries a locator, and a locator is verified before
 - An in-progress migration can be cancelled from the admin UI. Pending Action Scheduler jobs check a cancellation flag before executing.
 - If the admin leaves the page mid-flow (after selection but before pickup), a "Resume" button appears on return.
 
+## Sensei LMS completion
+
+In the course editor, open **Course Settings → Video**. **Required** prevents lesson completion until required videos end; **Autocomplete lesson** submits completion automatically; **Autopause** pauses playback when the learner leaves the tab. These settings apply to the whole course. Per-block required/optional overrides are respected. Repeated embeds of the same Livid video are tracked separately, and mixed-provider lessons wait for all required players.
+
+Completion uses the player's `ended` event, not a 100% time-update. This is not a watch-every-second or seek-prevention feature. Looping or unavailable required videos cannot finish the lesson. Sensei may still enqueue Vimeo's SDK even when a lesson contains only Livid; loading that SDK does not mean the video is playing through Vimeo.
+
+To validate without changing a live course, create a temporary draft course and draft lesson, add a Livid embed and Sensei lesson-action blocks, enable **Required** and **Autocomplete lesson**, then use **Preview as Student**. Confirm the completion button is disabled before the ending, let the video end, and reopen the lesson to verify **Completed** persists. Exit student preview and move both drafts to Trash afterward. This validates Sensei's preview-student flow; separately verify your site's real enrollment and membership rules.
+
+## Verification and recovery
+
+Start with one selected video. Preview its replacement, test playback, and run a fresh scan; a migrated embed should disappear from the results. **Download diagnostics report** under Settings → Livid searches database text columns more broadly than the migration scan. Inspect its skipped/error/truncation fields before treating it as comprehensive; it does not inspect server files.
+
+For main-content rollback, use the editor's **Revisions** and restore the pre-migration content when revisions are available. Restoring a revision can also undo later edits to that post. Non-content sources have immutable snapshots, but there is no general one-click rollback UI; restoring them requires developer assistance. Keep a database backup before a bulk migration.
+
+Known limitation: re-executing an already-completed rewrite can increment the migration progress counter again even though the content remains unchanged. A fresh scan and the saved content are the verification sources when recovering interrupted jobs.
+
 ## oEmbed
 
 The plugin registers Livid as a WordPress oEmbed provider for `/watch/*`, `/video/*`, and `/embed/*` paths. It also ensures that Livid embed iframes include `allow-same-origin` in their `sandbox` attribute so the player can load thumbnails and analytics from its own origin.
@@ -104,9 +120,12 @@ The plugin reads the `LIVID_ENV` PHP constant (typically set in `wp-config.php`)
 
 | `LIVID_ENV` | Popup / Web URL | API URL |
 |-------------|-----------------|---------|
-| `production` (default) | `https://livid.com` | `https://livid.com/api` |
-| `staging` | `https://staging.livid.com` | `https://staging.livid.com/api` |
-| `local` / `development` | `http://localhost:3091` (stub) | `http://livid-stub:3091/api` (Docker) |
+| `production` (default) | `https://livid.com` | `https://api.livid.com/v1` |
+| `staging` | `https://staging.livid.com` | `https://staging-api.livid.com/v1` |
+| `stub` | `http://localhost:3091` (stub) | `http://livid-stub:3091/api` (Docker) |
+| `livid-dev` | `http://localhost:3000` | `http://host.docker.internal:3001/v1` |
+
+Unrecognized values, including `local` and `development`, fall back to production. In `livid-dev`, server-side web requests use `http://host.docker.internal:3000`.
 
 The destination for rewritten URLs is configured independently with the `livid_target_env` WordPress option (`production` by default, or `staging`). The plugin validates that exact target origin, the `/watch/…` and `/embed/…` paths, and the matching Livid video ID before it queues any WordPress edit.
 
@@ -215,3 +234,5 @@ To also exercise the upstream Sensei completion manager, download
 `Automattic/sensei` tag `version/4.26.4` and set `SENSEI_MANAGER_SOURCE` to its
 local path when running the test. The upstream file is evaluated without
 behavior changes (only its ES-module import/export syntax is removed).
+
+For database-backed jobs, pagination, mock popup/player, cache variants, and real-player checks, see [local integration test instructions](tests/local/README.md) and the dated [test results](tests/local/RESULTS.txt). Test fixtures are excluded from release ZIPs.

@@ -1,9 +1,9 @@
 === Livid - Video Hosting ===
 Tags: video, embed, vimeo, livid, migration
 Requires at least: 6.5
-Tested up to: 6.9
+Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.9.1
+Stable tag: 2.0.0
 License: MIT
 License URI: https://opensource.org/licenses/MIT
 
@@ -21,8 +21,9 @@ Livid is a video hosting platform. This plugin serves two purposes:
 
 * **Automatic embeds** — Paste any livid.com URL and it auto-embeds
 * **Page builder ready** — Native Livid Video elements for Elementor, WPBakery, and Bricks, a Livid video type in Slider Revolution, plus a `[livid_video]` shortcode
+* **Sensei LMS ready** — Required-video completion, automatic lesson completion, and tab-away pausing; repeated required Livid embeds are tracked separately and mixed-provider lessons wait for all required videos
 * **LearnDash ready** — Livid lesson and topic embeds support LearnDash video progression, resume tracking, and completion
-* **Complete scanning** — Finds Vimeo iframes, Gutenberg embed blocks, bare URLs, `[embed]` and `[vimeo]` shortcodes, Elementor widgets, WPBakery elements, Bricks elements, and LearnDash lesson/topic progression URLs
+* **Supported-format scanning** — Finds Vimeo iframes, Gutenberg embed blocks, bare URLs, `[embed]` and `[vimeo]` shortcodes, Elementor widgets, WPBakery elements, Bricks elements, and LearnDash lesson/topic progression URLs
 * **Background processing** — Scan and migration run as Action Scheduler jobs so they won't time out on large sites
 * **Safe replacement** — Only replaces the specific videos you select through the Livid migration popup
 * **Rollback data** — Main-content edits create a tagged WordPress revision; supported builder and LearnDash setting edits get an immutable pre-write snapshot
@@ -32,7 +33,7 @@ Livid is a video hosting platform. This plugin serves two purposes:
 
 The plugin registers Livid as an oEmbed provider, which is active immediately upon installation. For migration:
 
-1. Go to Settings > Livid and click "Start Scan"
+1. Go to Settings > Livid and click "Find Vimeo videos" (or "Search again")
 2. The plugin scans supported post content, page-builder data, and LearnDash lesson/topic progression settings for Vimeo embeds
 3. A popup opens where you select which videos to migrate and map them to Livid video IDs
 4. The plugin rewrites the selected embeds in the background
@@ -61,11 +62,25 @@ No. The migration only replaces the specific Vimeo embeds you select. Anything y
 
 = Can I undo the migration? =
 
-Main-content edits create a WordPress revision tagged with the migration run ID. Builder and LearnDash fields are not revisioned by WordPress, so the plugin saves an immutable pre-write snapshot for those sources. Back up your database before running a large migration.
+Main-content edits create a WordPress revision tagged with the migration run ID. Builder and LearnDash fields are not revisioned by WordPress, so the plugin saves an immutable pre-write snapshot for those sources. Use the editor’s Revisions screen to restore pre-migration main content when available; this may also undo later post edits. There is no general one-click rollback UI for builder/setting snapshots, which require developer assistance to restore. Back up your database before running a large migration.
 
 = What embed formats are supported? =
 
 Gutenberg embed blocks, raw iframes, bare Vimeo URLs (auto-embeds), `[embed]` and `[vimeo]` shortcodes, Elementor widgets, WPBakery elements (both `[vc_video]` links and Vimeo iframes inside raw-HTML blocks), Bricks elements (Video elements and Vimeo iframes inside rich-text elements), and LearnDash lesson/topic video-progression URLs.
+
+= How do I enable Sensei video completion? =
+
+In the course editor, open Course Settings > Video. Enable Required to block completion until required videos end, Autocomplete lesson to complete automatically, and optionally Autopause. These settings affect the whole course; per-block required/optional overrides are respected. Completion requires the player's ended event. This does not enforce watching every second or prevent seeking. Looping and unavailable required videos cannot complete the lesson. Tested with Sensei LMS 4.26.4.
+
+For a safe trial, use a temporary draft course and lesson with a Livid embed and Sensei lesson-action blocks. Use Preview as Student, verify completion is blocked before the ending, then verify Completed persists after playback. Exit preview and move the temporary content to Trash. Sensei interactive-video overlays and Sensei-specific custom video fields are not supported by this integration.
+
+= Does the scan find every Vimeo reference? =
+
+The migration scans supported content sources, including standard embeds in Sensei lessons. It does not search server files, arbitrary custom fields, widgets, or options. Download diagnostics report under Settings > Livid for a broader read-only database check; the report indicates skipped tables, errors, and truncation.
+
+= Can migration progress overcount after a retry? =
+
+Re-executing an already-completed rewrite can count it again in migration progress, while leaving the content unchanged. Verify saved content and run a fresh scan after recovering interrupted jobs.
 
 = What happens to LearnDash learner progress after replacing a video? =
 
@@ -80,6 +95,11 @@ This plugin registers Livid as an oEmbed provider in WordPress. When a Livid vid
 Both interactions are in line with Livid's [terms of service](https://support.livid.com/article/18-livid-terms-of-service) and [privacy policy](https://support.livid.com/article/17-livid-privacy-policy).
 
 == Changelog ==
+
+= 2.0.0 =
+* Fix Sensei mixed-provider lessons whose completion buttons remained blocked by stale click handlers.
+* Track repeated required Livid embeds independently so each block must finish.
+* Add local integration tests and document Sensei completion setup, draft testing, recovery, and migration limitations.
 
 = 1.9.1 =
 * Bricks' native Video element with a Livid link as its File URL or dynamic-data source now matches Bricks' YouTube/Vimeo behaviour more closely: the video previews in the builder canvas instead of showing a broken player; the iframe carries the element's "Iframe title" or, failing that, the video's own title from Livid, for screen readers; and when the element has a poster image, the poster is shown and the Livid player is only loaded when clicked, as Bricks does with its provider preview images.
@@ -169,6 +189,9 @@ Both interactions are in line with Livid's [terms of service](https://support.li
 * Livid API integration with signed manifests.
 
 == Upgrade Notice ==
+
+= 2.0.0 =
+Improves Sensei mixed-provider completion and tracks repeated required Livid embeds independently. Existing course settings are preserved; no re-migration is required.
 
 = 1.0.11 =
 First WordPress.org release of the Livid plugin, bundling the Gutenberg block, Elementor support, and Vimeo migration tools.
