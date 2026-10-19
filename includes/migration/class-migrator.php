@@ -244,6 +244,13 @@ final class Migrator {
             return;
         }
 
+        $reference = (string) get_post_meta( $post->ID, '_' . $meta_key, true );
+        if ( ( ! empty( $locator['field_reference'] ) && $reference !== $locator['field_reference'] )
+            || ( $reference !== '' && $reference !== $field_key ) ) {
+            self::record_conflict( $run_id, $match, 'The ACF field definition changed or does not match this post. Run a new search.' );
+            return;
+        }
+
         $current = get_post_meta( $post->ID, $meta_key, true );
         $current = is_string( $current ) ? $current : '';
 
@@ -269,10 +276,18 @@ final class Migrator {
             return;
         }
 
+        if ( get_post_meta( $post->ID, $meta_key, true ) !== $current
+            || (string) get_post_meta( $post->ID, '_' . $meta_key, true ) !== $reference ) {
+            self::record_conflict( $run_id, $match, 'The ACF field changed before writeback. Run a new search.' );
+            return;
+        }
+
         // Prefer ACF's own updater (keeps the field-key companion meta and any
         // field-type side effects correct); fall back to raw meta if unavailable.
         if ( $field_key !== '' && function_exists( 'update_field' ) ) {
-            update_field( $field_key, $new_value, $post->ID );
+            // ACF eventually calls update_metadata(), which unslashes values.
+            // Protect JSON/HTML quotes just as in the raw-meta writeback path.
+            update_field( $field_key, wp_slash( $new_value ), $post->ID );
             $ok = ( (string) get_post_meta( $post->ID, $meta_key, true ) === $new_value );
         } else {
             $ok = ( update_post_meta( $post->ID, $meta_key, wp_slash( $new_value ) ) !== false );

@@ -1,5 +1,15 @@
 # @livid/vimeo-migrator-wordpress
 
+## 2.0.3
+
+### Patch Changes
+
+- 79ab32d: Fix disappearing dynamic Elementor videos when migrated ACF values contain iframe embed code. Render through a runtime skin before Elementor's empty-output check, preserving shared template bindings and nested section rendering. Preserve escaped ACF field values during writeback so successful migrations are not incorrectly reported as failed.
+
+  Resolve ACF fields using each post's reference, verify complete URL tokens, migrate multiple video occurrences independently, and use player URLs for iframe sources. Reject changed field definitions and exclude numeric controls from alphanumeric ID replacement. Keep the latest completed migration summary and conflict reasons visible after reloading the admin page.
+
+  Dynamic Elementor videos render inline; Vimeo-specific image overlays and lightboxes are not preserved. Real Elementor and ACF integration tests cover nested sections and per-course sources; Elementor Pro's ACF tag and WPML translation settings still require site-specific staging verification. To migrate bare IDs from an ACF Number field, first change that field to Text while keeping its name and key; the plugin does not change field definitions automatically.
+
 ## 2.0.2
 
 ### Patch Changes

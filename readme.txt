@@ -3,7 +3,7 @@ Tags: video, embed, vimeo, livid, migration
 Requires at least: 6.5
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 2.0.2
+Stable tag: 2.0.3
 License: MIT
 License URI: https://opensource.org/licenses/MIT
 
@@ -95,6 +95,9 @@ This plugin registers Livid as an oEmbed provider in WordPress. When a Livid vid
 Both interactions are in line with Livid's [terms of service](https://support.livid.com/article/18-livid-terms-of-service) and [privacy policy](https://support.livid.com/article/17-livid-privacy-policy).
 
 == Changelog ==
+
+= 2.0.3 =
+* Fix disappearing dynamic Elementor videos when migrated ACF values contain iframe embed code. Render through a runtime skin before Elementor's empty-output check, preserving shared template bindings and nested section rendering. Preserve escaped ACF field values during writeback so successful migrations are not incorrectly reported as failed. Resolve ACF fields using each post's reference, verify complete URL tokens, migrate multiple video occurrences independently, and use player URLs for iframe sources. Reject changed field definitions and exclude numeric controls from alphanumeric ID replacement. Keep the latest completed migration summary and conflict reasons visible after reloading the admin page. Dynamic Elementor videos render inline; Vimeo-specific image overlays and lightboxes are not preserved. Real Elementor and ACF integration tests cover nested sections and per-course sources; Elementor Pro's ACF tag and WPML translation settings still require site-specific staging verification. To migrate bare IDs from an ACF Number field, first change that field to Text while keeping its name and key; the plugin does not change field definitions automatically.
 
 = 2.0.2 =
 * Support migrated Livid URLs in Elementor Video widgets whose Vimeo URL comes from a dynamic field such as ACF. Preserve each course or lesson's dynamic binding and skip static fallback URLs during scanning. Handle escaped iframe values without damaging attribute quotes, and clear Elementor and oEmbed caches after ACF migration. Dynamic players render inline with autoplay, mute, loop, start time and aspect ratio; Elementor's Vimeo overlay and lightbox are not used. Enable ACF field scanning to migrate the source values.

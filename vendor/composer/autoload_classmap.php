@@ -15,6 +15,7 @@ return array(
     'Livid\\Diagnostics' => $baseDir . '/includes/class-diagnostics.php',
     'Livid\\Diagnostics_Report' => $baseDir . '/includes/class-diagnostics-report.php',
     'Livid\\Elementor\\Bootstrap' => $baseDir . '/includes/elementor/class-bootstrap.php',
+    'Livid\\Elementor\\Dynamic_Video_Skin' => $baseDir . '/includes/elementor/class-dynamic-video-skin.php',
     'Livid\\Elementor\\Widget_Video' => $baseDir . '/includes/elementor/class-widget-video.php',
     'Livid\\Iframe_Renderer' => $baseDir . '/includes/class-iframe-renderer.php',
     'Livid\\LearnDash\\Bootstrap' => $baseDir . '/includes/learndash/class-bootstrap.php',

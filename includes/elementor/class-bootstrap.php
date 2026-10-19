@@ -14,7 +14,7 @@ defined( 'ABSPATH' ) || exit;
 final class Bootstrap {
 
     public function __construct() {
-        add_filter( 'elementor/widget/render_content', [ $this, 'render_dynamic_video' ], 10, 2 );
+        add_action( 'elementor/widget/before_render_content', [ $this, 'prepare_dynamic_video' ] );
         add_action( 'elementor/widgets/register', [ $this, 'register_widgets' ] );
         add_action( 'wp_enqueue_scripts', [ $this, 'register_styles' ] );
         add_action( 'elementor/editor/after_enqueue_styles', [ $this, 'enqueue_editor_styles' ] );
@@ -30,13 +30,33 @@ final class Bootstrap {
     }
 
     /**
+     * Select a runtime skin before Elementor calls the Vimeo renderer. Recent
+     * Elementor versions return before render_content filters on empty output.
+     * No template data is saved: the dynamic binding remains on the widget.
+     */
+    public function prepare_dynamic_video( $widget ): void {
+        if ( $widget->get_name() !== 'video' ) {
+            return;
+        }
+        if ( $this->render_dynamic_video( '', $widget ) === '' ) {
+            if ( $widget->get_current_skin_id() === 'livid-dynamic-video' ) {
+                $widget->set_settings( '_skin', '' );
+            }
+            return;
+        }
+        require_once __DIR__ . '/class-dynamic-video-skin.php';
+        $widget->add_skin( new Dynamic_Video_Skin( $widget ) );
+        $widget->set_settings( '_skin', 'livid-dynamic-video' );
+    }
+
+    /**
      * Shared Elementor templates must keep their dynamic tag: resolving it at
      * migration time would pin every course to the same video. Let Elementor
      * resolve the current post's ACF value, then render migrated Livid URLs.
      *
      * @param \Elementor\Widget_Base $widget
      */
-    public function render_dynamic_video( string $content, $widget ): string {
+    public static function render_dynamic_video( string $content, $widget ): string {
         if ( $widget->get_name() !== 'video' ) {
             return $content;
         }

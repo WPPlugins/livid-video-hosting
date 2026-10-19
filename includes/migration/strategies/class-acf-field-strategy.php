@@ -37,8 +37,8 @@ final class Acf_Field_Strategy implements Strategy_Interface, Meta_Keys_Provider
     /** Inner pattern (no anchors) shared by the PHP and MySQL numeric checks. */
     public const NUMERIC_ID_PATTERN = '[1-9][0-9]{5,11}';
 
-    // 'number' is included because a bare Vimeo ID most naturally lives in a
-    // number field; note it can only ever hold an ID, not a URL.
+    // Discover numeric definitions too so duplicate names resolve accurately,
+    // but never migrate numeric controls to alphanumeric Livid IDs.
     private const SCALAR_TYPES = [ 'text', 'textarea', 'url', 'oembed', 'number' ];
 
     /** @var array<string, array{key: string, label: string, type: string}>|null */
@@ -83,30 +83,35 @@ final class Acf_Field_Strategy implements Strategy_Interface, Meta_Keys_Provider
                 continue;
             }
 
-            $hit = self::detect( $value, $bare );
-            if ( $hit === null ) {
+            $reference = (string) get_post_meta( $post_id, '_' . $name, true );
+            $definitions = $def['definitions'] ?? [ $def['key'] => $def ];
+            if ( $reference !== '' ) {
+                if ( ! isset( $definitions[ $reference ] ) ) { continue; }
+                $def = $definitions[ $reference ];
+            } elseif ( count( $definitions ) !== 1 ) {
+                // An unreferenced duplicate name cannot be assigned safely.
                 continue;
             }
-
-            [ $vimeo_id, $kind, $match_text ] = $hit;
-
-            $matches[] = new Embed_Match(
-                wp_generate_uuid4(),
-                $post_id,
-                $this->get_type(),
-                $vimeo_id,
-                [
-                    'meta_key'   => $name,
-                    'field_key'  => $def['key'],
-                    'kind'       => $kind,
-                    'match_text' => $match_text,
-                ] + Unit_Locator::fields( $match_text, array_fill( 0, max( 1, substr_count( $value, $match_text ) ), $match_text ) ),
-                [
-                    'label' => $def['label'],
-                    'field' => $def['label'],
-                    'value' => $match_text,
-                ]
-            );
+            // An alphanumeric Livid ID cannot be stored in a numeric control.
+            if ( $def['type'] === 'number' ) { continue; }
+            $units = self::url_units( $value );
+            $kind = 'url';
+            if ( ! $units && $bare && preg_match( '/^' . self::NUMERIC_ID_PATTERN . '$/', trim( $value ) ) ) {
+                $kind = 'id';
+                $units = [ [ 'text' => trim( $value ), 'offset' => strpos( $value, trim( $value ) ) ] ];
+            }
+            foreach ( $units as $index => $unit ) {
+                $vimeo_id = $kind === 'id' ? $unit['text'] : Vimeo_Url_Parser::extract_id( html_entity_decode( $unit['text'], ENT_QUOTES, 'UTF-8' ) );
+                if ( $vimeo_id === null ) { continue; }
+                $matches[] = new Embed_Match(
+                    wp_generate_uuid4(), $post_id, $this->get_type(), $vimeo_id,
+                    [ 'meta_key' => $name, 'field_key' => $def['key'], 'field_reference' => $reference,
+                      'kind' => $kind, 'match_text' => $unit['text'], 'unit_index' => $index,
+                      'target' => self::is_iframe_src( $value, $unit['offset'] ) ? 'player' : 'watch',
+                    ] + Unit_Locator::fields( $unit['text'], array_column( $units, 'text' ) ),
+                    [ 'label' => $def['label'], 'field' => $def['label'], 'value' => $unit['text'] ]
+                );
+            }
         }
 
         return $matches;
@@ -117,57 +122,42 @@ final class Acf_Field_Strategy implements Strategy_Interface, Meta_Keys_Provider
         $kind       = $locator['kind'] ?? 'url';
         $match_text = (string) ( $locator['match_text'] ?? '' );
         $livid_id   = self::livid_id_from_url( $context->get_livid_url() );
-        $replace    = $kind === 'id' ? $livid_id : $context->get_livid_url();
+        $replace    = $kind === 'id' ? $livid_id : ( ( $locator['target'] ?? '' ) === 'player' ? $context->get_livid_player_url() : $context->get_livid_url() );
 
-        if ( $match_text === '' || strpos( $content, $match_text ) === false ) {
-            if ( ! Unit_Locator::is_v2( $locator ) ) {
-                return $content;
+        $units = $kind === 'id'
+            ? [ [ 'text' => trim( $content ), 'offset' => strpos( $content, trim( $content ) ) ] ]
+            : self::url_units( $content );
+        if ( isset( $locator['unit_index'] ) ) {
+            $target = Unit_Locator::resolve( $locator, (int) $locator['unit_index'], $units,
+                static function ( $unit ) { return $unit['text']; },
+                static function ( $unit ) use ( $replace ) { return $unit['text'] === $replace; }
+            );
+            if ( $target === null ) { return $content; }
+        } else {
+            // Older ACF locators had no occurrence index. Only relocate a
+            // unique complete token; never replace URL prefixes or all copies.
+            $hits = array_keys( array_filter( $units, static function ( $unit ) use ( $match_text ) { return $unit['text'] === $match_text; } ) );
+            if ( count( $hits ) !== 1 ) {
+                if ( ! $hits && ! Unit_Locator::is_v2( $locator ) ) { return $content; }
+                if ( ! $hits && in_array( $replace, array_column( $units, 'text' ), true ) ) { return $content; }
+                throw new Locator_Conflict_Exception( 'The selected ACF video changed or cannot be identified uniquely. Run a new search.' );
             }
-            // Verified locator: the original is gone. Either this exact
-            // replacement is already in place (a replay), or the field was
-            // edited and a human needs to look.
-            if ( $replace !== '' && strpos( $content, $replace ) !== false ) {
-                return $content;
-            }
-            throw new Locator_Conflict_Exception( 'The ACF field no longer holds the Vimeo reference found when the site was searched' );
+            $target = $hits[0];
         }
-
-        if ( $kind === 'id' ) {
-            return $livid_id === '' ? $content : str_replace( $match_text, $livid_id, $content );
-        }
-
-        return str_replace( $match_text, $context->get_livid_url(), $content );
+        $unit = $units[ $target ];
+        return substr_replace( $content, $replace, $unit['offset'], strlen( $unit['text'] ) );
     }
 
-    /**
-     * Detect a Vimeo reference in a single field value.
-     *
-     * @return array{0: string, 1: string, 2: string}|null [vimeo_id, kind, match_text]
-     */
-    private static function detect( string $value, bool $bare ): ?array {
-        $trimmed = trim( $value );
+    /** Identify iframe src attributes without altering stored escape sequences. */
+    private static function is_iframe_src( string $value, int $offset ): bool {
+        $prefix = stripslashes( substr( $value, 0, $offset ) );
+        return (bool) preg_match( '~<iframe\b[^>]*\ssrc\s*=\s*["\']$~i', $prefix );
+    }
 
-        // Whole value is a Vimeo URL (url/oembed fields, or a pasted link).
-        $id = Vimeo_Url_Parser::extract_id( $trimmed );
-        if ( $id !== null ) {
-            return [ $id, 'url', $trimmed ];
-        }
-
-        // A Vimeo URL embedded in longer text (textarea prose).
-        if ( preg_match( '~(?<![a-z0-9_./:?&%-])(?:https?:)?//(?:www\.|player\.)?vimeo\.com/[^\s"\'<>\\\\]*~i', $value, $m ) ) {
-            $embedded = Vimeo_Url_Parser::extract_id( $m[0] ) ?? Vimeo_Url_Parser::find_id_in_text( $m[0] );
-            if ( $embedded !== null ) {
-                return [ $embedded, 'url', $m[0] ];
-            }
-        }
-
-        // Bare numeric ID — only when the whole value is the number, and only
-        // when opted in. The library match downstream is the real filter.
-        if ( $bare && preg_match( '/^' . self::NUMERIC_ID_PATTERN . '$/', $trimmed ) ) {
-            return [ $trimmed, 'id', $trimmed ];
-        }
-
-        return null;
+    /** All URL tokens, including non-Vimeo URLs, keep occurrence positions stable. */
+    private static function url_units( string $value ): array {
+        preg_match_all( '~(?<![a-z0-9_./:?&%-])(?:https?:)?//[^\s"\'<>\\\\]+~i', $value, $matches, PREG_OFFSET_CAPTURE );
+        return array_map( static function ( $hit ) { return [ 'text' => $hit[0], 'offset' => $hit[1] ]; }, $matches[0] );
     }
 
     /**
@@ -204,11 +194,15 @@ final class Acf_Field_Strategy implements Strategy_Interface, Meta_Keys_Provider
                 if ( $field['name'] === '' || ! in_array( $field['type'], self::SCALAR_TYPES, true ) ) {
                     continue;
                 }
-                $this->fields_cache[ $field['name'] ] = [
+                $definition = [
                     'key'   => $field['key'],
-                    'label' => $field['label'] !== '' ? $field['label'] : $field['name'],
+                    'label' => ! empty( $field['label'] ) ? $field['label'] : $field['name'],
                     'type'  => $field['type'],
                 ];
+                if ( ! isset( $this->fields_cache[ $field['name'] ] ) ) {
+                    $this->fields_cache[ $field['name'] ] = $definition;
+                }
+                $this->fields_cache[ $field['name'] ]['definitions'][ $field['key'] ] = $definition;
             }
         }
 

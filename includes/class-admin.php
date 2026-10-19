@@ -110,6 +110,7 @@ final class Admin {
         $run_status = (string) ( ( $active_run ?? [] )['status'] ?? '' );
         $show_progress = $active_run && in_array( $run_status, [ 'scanning', 'migrating' ], true );
         $has_pending_resume = $this->has_pending_resume();
+        $last_run = (string) get_option( 'livid_last_completed_run_id', '' );
         ?>
         <div class="wrap">
             <h1>Livid</h1>
@@ -127,6 +128,21 @@ final class Admin {
 
             <div class="livid-migration-section">
                 <h2>Move from Vimeo</h2>
+
+                <?php if ( $last_run !== '' && get_option( "livid_run_{$last_run}_status" ) === 'complete' ) : ?>
+                    <details class="livid-last-migration">
+                        <summary>Previous migration result</summary>
+                        <p><?php echo esc_html( sprintf( '%d videos updated; %d need attention.',
+                            (int) get_option( "livid_run_{$last_run}_embed_done", 0 ),
+                            (int) get_option( "livid_run_{$last_run}_embed_failed", 0 )
+                                + (int) get_option( "livid_run_{$last_run}_embed_conflict", 0 )
+                                + (int) get_option( "livid_run_{$last_run}_dropped", 0 )
+                        ) ); ?></p>
+                        <ul><?php foreach ( $this->conflict_items( $last_run ) as $item ) : ?>
+                            <li><?php echo esc_html( $item['title'] . ': ' . $item['reason'] ); ?></li>
+                        <?php endforeach; ?></ul>
+                    </details>
+                <?php endif; ?>
 
                 <div class="livid-scope-notice">
                     <p><strong>What we check:</strong> We look for Vimeo in post and page content, supported Elementor/WPBakery/Bricks data, and LearnDash lesson/topic video progression. We don&rsquo;t look in sidebars, footers, options, or other custom fields—if you use those, you may need to update them yourself.</p>
@@ -162,7 +178,7 @@ final class Admin {
 
                         <div id="livid-acf-warning" class="notice notice-warning inline" style="display:none;">
                             <p><strong>Read this first.</strong> This changes the value stored in your ACF fields from a Vimeo reference to the Livid equivalent. It does <strong>not</strong> control how your theme or plugins display those fields &mdash; a Livid URL or ID may not behave the way the Vimeo one did. Try it on a staging copy first and check your pages afterwards. Every change is backed up and can be rolled back.</p>
-                            <p class="description">We match Vimeo links in text, textarea, URL, oEmbed, and number fields. Nested fields (repeater, flexible content, groups) and options pages aren&rsquo;t covered yet.</p>
+                            <p class="description">We match Vimeo links in text, textarea, URL, and oEmbed fields. Numeric controls are excluded because Livid IDs can contain letters. Nested fields (repeater, flexible content, groups) and options pages aren&rsquo;t covered yet.</p>
                             <p>
                                 <label>
                                     <input type="checkbox" id="livid-acf-bare-ids" />
@@ -648,6 +664,7 @@ final class Admin {
             && $page_state['next_page'] === null
         ) {
             update_option( "livid_run_{$run_id}_status", 'complete' );
+            update_option( 'livid_last_completed_run_id', $run_id, false );
             delete_option( 'livid_active_run_id' );
             $status = 'complete';
         }
