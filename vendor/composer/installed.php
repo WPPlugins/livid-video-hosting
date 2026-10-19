@@ -1,9 +1,9 @@
 <?php return array(
     'root' => array(
         'name' => 'livid/livid-wordpress',
-        'pretty_version' => 'dev-26e04bb42ee06da6fb5b73ce008196b303574f95',
-        'version' => 'dev-26e04bb42ee06da6fb5b73ce008196b303574f95',
-        'reference' => '26e04bb42ee06da6fb5b73ce008196b303574f95',
+        'pretty_version' => 'dev-896f92939d594ca73ae969b3a5ea381c8d04c590',
+        'version' => 'dev-896f92939d594ca73ae969b3a5ea381c8d04c590',
+        'reference' => '896f92939d594ca73ae969b3a5ea381c8d04c590',
         'type' => 'wordpress-plugin',
         'install_path' => __DIR__ . '/../../',
         'aliases' => array(),
@@ -11,9 +11,9 @@
     ),
     'versions' => array(
         'livid/livid-wordpress' => array(
-            'pretty_version' => 'dev-26e04bb42ee06da6fb5b73ce008196b303574f95',
-            'version' => 'dev-26e04bb42ee06da6fb5b73ce008196b303574f95',
-            'reference' => '26e04bb42ee06da6fb5b73ce008196b303574f95',
+            'pretty_version' => 'dev-896f92939d594ca73ae969b3a5ea381c8d04c590',
+            'version' => 'dev-896f92939d594ca73ae969b3a5ea381c8d04c590',
+            'reference' => '896f92939d594ca73ae969b3a5ea381c8d04c590',
             'type' => 'wordpress-plugin',
             'install_path' => __DIR__ . '/../../',
             'aliases' => array(),

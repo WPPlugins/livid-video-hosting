@@ -1,5 +1,11 @@
 # @livid/vimeo-migrator-wordpress
 
+## 2.0.2
+
+### Patch Changes
+
+- b203aeb: Support migrated Livid URLs in Elementor Video widgets whose Vimeo URL comes from a dynamic field such as ACF. Preserve each course or lesson's dynamic binding and skip static fallback URLs during scanning. Handle escaped iframe values without damaging attribute quotes, and clear Elementor and oEmbed caches after ACF migration. Dynamic players render inline with autoplay, mute, loop, start time and aspect ratio; Elementor's Vimeo overlay and lightbox are not used. Enable ACF field scanning to migrate the source values.
+
 ## 2.0.1
 
 ### Patch Changes

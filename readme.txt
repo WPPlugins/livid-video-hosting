@@ -3,7 +3,7 @@ Tags: video, embed, vimeo, livid, migration
 Requires at least: 6.5
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 2.0.1
+Stable tag: 2.0.2
 License: MIT
 License URI: https://opensource.org/licenses/MIT
 
@@ -95,6 +95,9 @@ This plugin registers Livid as an oEmbed provider in WordPress. When a Livid vid
 Both interactions are in line with Livid's [terms of service](https://support.livid.com/article/18-livid-terms-of-service) and [privacy policy](https://support.livid.com/article/17-livid-privacy-policy).
 
 == Changelog ==
+
+= 2.0.2 =
+* Support migrated Livid URLs in Elementor Video widgets whose Vimeo URL comes from a dynamic field such as ACF. Preserve each course or lesson's dynamic binding and skip static fallback URLs during scanning. Handle escaped iframe values without damaging attribute quotes, and clear Elementor and oEmbed caches after ACF migration. Dynamic players render inline with autoplay, mute, loop, start time and aspect ratio; Elementor's Vimeo overlay and lightbox are not used. Enable ACF field scanning to migrate the source values.
 
 = 2.0.1 =
 * Fix legacy Vimeo detection for protocol-relative URLs, plain links, and Elementor video widgets with missing or incorrect video types. Migrate Elementor backgrounds and HTML-widget lightbox links, converting unsupported video lightboxes to Livid watch-page links. Preserve HTTP status and server error codes in migration notices. Add diagnostics v3 with local pickup and queue health, plus warnings about Vimeography, collections, and disabled cron.

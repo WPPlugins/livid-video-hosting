@@ -279,6 +279,9 @@ final class Migrator {
         }
 
         if ( $ok ) {
+            // Dynamic Elementor widgets can render ACF values on this post.
+            self::invalidate_elementor_cache( (int) $post->ID, '_elementor_data' );
+            self::invalidate_oembed_cache( (int) $post->ID );
             self::log( "[$run_id] OK: ACF field {$meta_key} on post {$post->ID} migrated (embed {$match->get_embed_id()})" );
             self::increment_counter( $run_id, 'embed_done' );
         } else {

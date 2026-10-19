@@ -299,6 +299,12 @@ final class Elementor_Strategy implements Strategy_Interface {
      * @return array{vimeo_id:string, field:string, text:string}|null
      */
     private static function scan_video_widget( array $settings ): ?array {
+        // The static value is only a fallback when a dynamic tag owns the URL.
+        // Migrate the ACF value on its post, never freeze a shared template.
+        if ( ! empty( $settings['__dynamic__']['vimeo_url'] ) ) {
+            return null;
+        }
+
         $vimeo_url  = (string) ( $settings['vimeo_url'] ?? '' );
         $youtube_url = (string) ( $settings['youtube_url'] ?? '' );
 

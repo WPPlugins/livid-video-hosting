@@ -154,7 +154,7 @@ final class Acf_Field_Strategy implements Strategy_Interface, Meta_Keys_Provider
         }
 
         // A Vimeo URL embedded in longer text (textarea prose).
-        if ( preg_match( '#https?://(?:www\.|player\.)?vimeo\.com/[^\s"\'<>]*#i', $value, $m ) ) {
+        if ( preg_match( '~(?<![a-z0-9_./:?&%-])(?:https?:)?//(?:www\.|player\.)?vimeo\.com/[^\s"\'<>\\\\]*~i', $value, $m ) ) {
             $embedded = Vimeo_Url_Parser::extract_id( $m[0] ) ?? Vimeo_Url_Parser::find_id_in_text( $m[0] );
             if ( $embedded !== null ) {
                 return [ $embedded, 'url', $m[0] ];

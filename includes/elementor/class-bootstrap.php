@@ -14,6 +14,7 @@ defined( 'ABSPATH' ) || exit;
 final class Bootstrap {
 
     public function __construct() {
+        add_filter( 'elementor/widget/render_content', [ $this, 'render_dynamic_video' ], 10, 2 );
         add_action( 'elementor/widgets/register', [ $this, 'register_widgets' ] );
         add_action( 'wp_enqueue_scripts', [ $this, 'register_styles' ] );
         add_action( 'elementor/editor/after_enqueue_styles', [ $this, 'enqueue_editor_styles' ] );
@@ -26,6 +27,69 @@ final class Bootstrap {
         add_action( 'elementor/element/section/section_background/before_section_end', [ $this, 'extend_background_video_control' ] );
         add_action( 'elementor/element/container/section_background/before_section_end', [ $this, 'extend_background_video_control' ] );
         add_action( 'elementor/element/column/section_style/before_section_end', [ $this, 'extend_background_video_control' ] );
+    }
+
+    /**
+     * Shared Elementor templates must keep their dynamic tag: resolving it at
+     * migration time would pin every course to the same video. Let Elementor
+     * resolve the current post's ACF value, then render migrated Livid URLs.
+     *
+     * @param \Elementor\Widget_Base $widget
+     */
+    public function render_dynamic_video( string $content, $widget ): string {
+        if ( $widget->get_name() !== 'video' ) {
+            return $content;
+        }
+        $raw = $widget->get_settings();
+        if ( empty( $raw['__dynamic__']['vimeo_url'] ) ) {
+            return $content;
+        }
+        $settings = $widget->get_settings_for_display();
+        if ( ( $settings['video_type'] ?? '' ) !== 'vimeo' || ! is_string( $settings['vimeo_url'] ?? null ) ) {
+            return $content;
+        }
+
+        // Legacy ACF URL fields can contain http://<iframe src=\"...\">.
+        // Extract only a validated URL; never emit the stored HTML itself.
+        $value = html_entity_decode( stripslashes( $settings['vimeo_url'] ), ENT_QUOTES, 'UTF-8' );
+        preg_match_all( '~https?://[^\s"\'<>\\\\]+~i', $value, $urls );
+        $videos = [];
+        foreach ( $urls[0] as $url ) {
+            $parts = wp_parse_url( $url );
+            if ( ! is_array( $parts ) || isset( $parts['user'] ) || isset( $parts['pass'] ) ) {
+                continue;
+            }
+            $origin = strtolower( ( $parts['scheme'] ?? '' ) . '://' . ( $parts['host'] ?? '' ) )
+                . ( isset( $parts['port'] ) ? ':' . $parts['port'] : '' );
+            if ( ! in_array( $origin, [ 'https://livid.com', 'https://www.livid.com', rtrim( \Livid\Config::web_url(), '/' ) ], true )
+                || ! preg_match( '~^/(?:watch|video|embed)/([A-Za-z0-9_-]+)/?$~', $parts['path'] ?? '', $match ) ) {
+                continue;
+            }
+            $videos[ $origin . '/' . $match[1] ] = [ $match[1], $origin ];
+        }
+        // A video widget has exactly one source. Ambiguous values stay intact.
+        if ( count( $videos ) !== 1 ) {
+            return $content;
+        }
+        [ $id, $origin ] = reset( $videos );
+        $attrs = [
+            'autoplay' => ( $settings['autoplay'] ?? '' ) === 'yes',
+            'muted' => ( $settings['mute'] ?? '' ) === 'yes',
+            'loop' => ( $settings['loop'] ?? '' ) === 'yes',
+            'playsinline' => true,
+        ];
+        if ( isset( $settings['start'] ) && is_numeric( $settings['start'] ) ) {
+            $attrs['startAt'] = $settings['start'];
+        }
+        $ratios = [ '169' => '16 / 9', '219' => '21 / 9', '43' => '4 / 3', '32' => '3 / 2', '11' => '1 / 1', '916' => '9 / 16' ];
+        $ratio = $ratios[ $settings['aspect_ratio'] ?? '169' ] ?? '16 / 9';
+        $iframe = new \WP_HTML_Tag_Processor( \Livid\Iframe_Renderer::iframe( $id, $attrs, $origin ) );
+        $iframe->next_tag( 'iframe' );
+        $iframe->set_attribute( 'style', 'position:absolute;inset:0;width:100%;height:100%;border:0;' );
+        // Avoid Elementor's Vimeo-specific wrapper/overlay handlers. The outer
+        // widget and its responsive layout, classes and dynamic settings survive.
+        return '<div class="livid-elementor-dynamic-video" style="position:relative;aspect-ratio:'
+            . esc_attr( $ratio ) . ';">' . $iframe->get_updated_html() . '</div>';
     }
 
     /**
