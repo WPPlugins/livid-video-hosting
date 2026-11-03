@@ -94,8 +94,9 @@ final class Wp_Embed_Shortcode_Strategy implements Strategy_Interface {
             return [];
         }
         $units = [];
+        $inactive = \Livid\Avada\Dynamic_Sources::inactive_content_ranges( $post_content );
         foreach ( $all[2] as $m ) {
-            $units[] = [ 'offset' => $m[1], 'url' => $m[0] ];
+            $units[] = [ 'offset' => $m[1], 'url' => \Livid\Avada\Dynamic_Sources::offset_is_inactive( $m[1], $inactive ) ? '' : $m[0] ];
         }
         return $units;
     }

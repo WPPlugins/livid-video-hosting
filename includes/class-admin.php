@@ -83,7 +83,7 @@ final class Admin {
             'livid-admin',
             LIVID_PLUGIN_URL . 'assets/js/livid-admin.js',
             [ 'jquery' ],
-            LIVID_VERSION,
+            Assets::version( 'assets/js/livid-admin.js' ),
             true
         );
 
@@ -91,7 +91,7 @@ final class Admin {
             'livid-admin',
             LIVID_PLUGIN_URL . 'assets/css/livid-admin.css',
             [],
-            LIVID_VERSION
+            Assets::version( 'assets/css/livid-admin.css' )
         );
 
         wp_localize_script( 'livid-admin', 'livid_admin', [
@@ -145,7 +145,7 @@ final class Admin {
                 <?php endif; ?>
 
                 <div class="livid-scope-notice">
-                    <p><strong>What we check:</strong> We look for Vimeo in post and page content, supported Elementor/WPBakery/Bricks data, and LearnDash lesson/topic video progression. We don&rsquo;t look in sidebars, footers, options, or other custom fields—if you use those, you may need to update them yourself.</p>
+                    <p><strong>What we check:</strong> We look for Vimeo in post and page content, supported Elementor/WPBakery/Avada/Bricks data, and LearnDash lesson/topic video progression. Avada coverage includes saved templates, elements, layout sections, Off Canvas content, Code Blocks, and supported video metadata and Slider fields. Diagnostics also audit Avada dynamic sources and global settings; those sources and unrelated custom fields may need manual updates.</p>
                 </div>
 
                 <div

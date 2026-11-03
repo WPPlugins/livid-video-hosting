@@ -120,8 +120,9 @@ final class Bare_Url_Strategy implements Strategy_Interface {
         }
 
         $by_offset = [];
+        $inactive = \Livid\Avada\Dynamic_Sources::inactive_content_ranges( $post_content );
         foreach ( $found as $unit ) {
-            $unit['kind']                = $unit['kind'] ?? 'url';
+            $unit['kind']                = \Livid\Avada\Dynamic_Sources::offset_is_inactive( $unit['offset'], $inactive ) ? 'inactive' : ( $unit['kind'] ?? 'url' );
             $by_offset[ $unit['offset'] ] = $unit;
         }
         ksort( $by_offset );

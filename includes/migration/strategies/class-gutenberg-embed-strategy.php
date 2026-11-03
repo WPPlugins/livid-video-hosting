@@ -27,7 +27,7 @@ final class Gutenberg_Embed_Strategy implements Strategy_Interface {
             return [];
         }
 
-        $units   = self::embed_units( parse_blocks( $post_content ) );
+        $units   = self::active_embed_units( parse_blocks( $post_content ), $post_content );
         $urls    = array_map( [ self::class, 'unit_fingerprint' ], $units );
         $matches = [];
 
@@ -69,7 +69,7 @@ final class Gutenberg_Embed_Strategy implements Strategy_Interface {
         }
 
         $blocks = parse_blocks( $post_content );
-        $units  = self::embed_units( $blocks );
+        $units  = self::active_embed_units( $blocks, $post_content );
 
         $target = Unit_Locator::resolve(
             $locator,
@@ -140,6 +140,17 @@ final class Gutenberg_Embed_Strategy implements Strategy_Interface {
                 self::embed_units( $block['innerBlocks'], array_merge( $current_path, [ 'innerBlocks' ] ), $units );
             }
         }
+        return $units;
+    }
+
+    private static function active_embed_units( array $blocks, string $content ): array {
+        $units = self::embed_units( $blocks );
+        $inactive = \Livid\Avada\Dynamic_Sources::inactive_block_indexes( $content, 'core/embed' );
+        $index = 0;
+        foreach ( $units as &$unit ) {
+            if ( isset( $inactive[ $index++ ] ) ) { $unit['url'] = ''; }
+        }
+        unset( $unit );
         return $units;
     }
 

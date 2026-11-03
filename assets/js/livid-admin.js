@@ -937,7 +937,7 @@ jQuery(document).ready(function ($) {
         }
 
         var advisoryHtml = '<div class="notice notice-info inline">' +
-            '<p>We check post content, supported Elementor/WPBakery/Bricks data, and LearnDash video progression. Videos in sidebars, options, unsupported builders, or other custom fields may need to be updated by hand.</p>' +
+            '<p>We check post content, supported Elementor/WPBakery/Avada/Bricks data, and LearnDash video progression. Videos in sidebars, options, unsupported builders, or other custom fields may need to be updated by hand.</p>' +
             '</div>';
         $('#livid-advisory').html(advisoryHtml);
 

@@ -175,6 +175,7 @@ final class Wpbakery_Strategy implements Strategy_Interface {
         }
 
         $counts = [];
+        $inactive = \Livid\Avada\Dynamic_Sources::inactive_content_ranges( $post_content );
         foreach ( $all as $m ) {
             // Escaped shortcode: [[vc_video]] renders literally — skip.
             if ( ( $m[1][0] ?? '' ) === '[' && ( $m[6][0] ?? '' ) === ']' ) {
@@ -185,6 +186,7 @@ final class Wpbakery_Strategy implements Strategy_Interface {
             $offset = $m[0][1];
             $tag    = $m[2][0];
             $n      = $counts[ $tag ] ?? 0;
+            $is_inactive = \Livid\Avada\Dynamic_Sources::offset_is_inactive( $offset, $inactive );
 
             $counts[ $tag ] = $n + 1;
 
@@ -198,7 +200,7 @@ final class Wpbakery_Strategy implements Strategy_Interface {
                     'shortcode_index' => $n,
                     'offset'          => $offset,
                     'text'            => $full,
-                    'link'            => $link,
+                    'link'            => $is_inactive ? '' : $link,
                     'src'             => null,
                     'iframe_index'    => null,
                 ];
@@ -221,7 +223,7 @@ final class Wpbakery_Strategy implements Strategy_Interface {
                     'offset'          => $offset,
                     'text'            => $full,
                     'link'            => '',
-                    'src'             => is_string( $src ) ? $src : null,
+                    'src'             => ! $is_inactive && is_string( $src ) ? $src : null,
                     'iframe_index'    => $idx,
                 ];
                 $idx++;

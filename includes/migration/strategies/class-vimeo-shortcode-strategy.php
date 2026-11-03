@@ -126,6 +126,14 @@ final class Vimeo_Shortcode_Strategy implements Strategy_Interface {
         usort( $units, static function ( array $a, array $b ) {
             return $a['offset'] <=> $b['offset'];
         } );
+        $inactive = \Livid\Avada\Dynamic_Sources::inactive_content_ranges( $post_content );
+        foreach ( $units as &$unit ) {
+            if ( \Livid\Avada\Dynamic_Sources::offset_is_inactive( $unit['offset'], $inactive ) ) {
+                $unit['kind'] = 'inactive';
+                $unit['vimeo_id'] = '';
+            }
+        }
+        unset( $unit );
         return array_values( $units );
     }
 

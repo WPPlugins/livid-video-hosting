@@ -22,6 +22,12 @@ use Livid\Migration\Strategies\Vimeo_Shortcode_Strategy;
 use Livid\Migration\Strategies\Elementor_Strategy;
 use Livid\Migration\Strategies\Anchor_Strategy;
 use Livid\Migration\Strategies\Wpbakery_Strategy;
+use Livid\Migration\Strategies\Avada_Strategy;
+use Livid\Migration\Strategies\Avada_Attribute_Strategy;
+use Livid\Migration\Strategies\Avada_Post_Meta_Strategy;
+use Livid\Migration\Strategies\Avada_Code_Strategy;
+use Livid\Migration\Strategies\Avada_Slider_Strategy;
+use Livid\Migration\Strategies\Avada_Legacy_Meta_Strategy;
 use Livid\Migration\Strategies\Bricks_Strategy;
 use Livid\Migration\Strategies\Learndash_Video_Strategy;
 use Livid\Migration\Strategies\Acf_Field_Strategy;
@@ -41,6 +47,9 @@ final class Plugin {
     private $transfer_receiver;
 
     public function __construct() {
+        // Avada maps its elements before WordPress init on some versions.
+        new \Livid\Avada\Bootstrap();
+
         $this->strategies = new Strategy_Registry();
         $this->register_strategies();
 
@@ -119,6 +128,14 @@ final class Plugin {
         $this->strategies->register( new Vimeo_Shortcode_Strategy() );
         $this->strategies->register( new Elementor_Strategy() );
         $this->strategies->register( new Wpbakery_Strategy() );
+        $this->strategies->register( new Avada_Strategy() );
+        $this->strategies->register( new Avada_Attribute_Strategy() );
+        $this->strategies->register( new Avada_Post_Meta_Strategy() );
+        $this->strategies->register( new Avada_Code_Strategy() );
+        $this->strategies->register( new Avada_Slider_Strategy() );
+        foreach ( [ 'video_url', 'video', 'vimeo_id' ] as $field ) {
+            $this->strategies->register( new Avada_Legacy_Meta_Strategy( $field ) );
+        }
         $this->strategies->register( new Bricks_Strategy() );
         $this->strategies->register( new Learndash_Video_Strategy() );
         $this->strategies->register( new Acf_Field_Strategy() );

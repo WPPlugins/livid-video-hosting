@@ -39,6 +39,9 @@ final class Scan_Job {
         if ( stripos( implode( ' ', $plugins ), 'vimeography' ) !== false ) {
             $warnings['vimeography'] = 'Vimeography galleries store Vimeo sources in separate tables and are not migrated. Rebuild these galleries before closing your Vimeo account.';
         }
+        if ( stripos( implode( ' ', $plugins ), 'fusion-builder/' ) !== false || stripos( implode( ' ', $plugins ), 'fusion-core/' ) !== false ) {
+            $warnings['avada'] = 'Avada dynamic source fields, global settings and legacy fields potentially suppressed by content layouts are audited separately and are not automatically rewritten. Review global_option_audit, avada_dynamic_sources and avada_legacy_layout_sources in diagnostics before retiring Vimeo; runtime playback support does not establish source migration.';
+        }
         if ( defined( 'DISABLE_WP_CRON' ) && DISABLE_WP_CRON ) {
             $warnings['cron'] = 'WP-Cron is disabled. Migration needs a working external cron or Action Scheduler runner; check Tools > Scheduled Actions if progress stops.';
         }
@@ -64,7 +67,14 @@ final class Scan_Job {
 
         $public_types  = get_post_types( [ 'public' => true ] );
         $exclude_types = [ 'revision', 'auto-draft', 'attachment', 'nav_menu_item' ];
-        $include_types = array_diff( $public_types, $exclude_types );
+        // Avada renders saved elements, layout sections and off-canvas content
+        // from private post types. Only include these known, registered types;
+        // unrelated private application data is outside the content scan.
+        $avada_types   = array_intersect(
+            [ 'fusion_template', 'fusion_element', 'fusion_tb_section', 'awb_off_canvas' ],
+            get_post_types()
+        );
+        $include_types = array_values( array_diff( array_unique( array_merge( $public_types, $avada_types ) ), $exclude_types ) );
 
         if ( empty( $include_types ) ) {
             update_option( "livid_run_{$run_id}_status", 'awaiting_selection' );
@@ -77,7 +87,9 @@ final class Scan_Job {
         // links) plus the phase-aligned base64 markers, so WPBakery raw-HTML blocks —
         // whose base64 payload never contains the literal "vimeo" — become candidates.
         $content_like  = array_merge(
-            [ '%vimeo%', '%elementor-action%' ],
+            // Avada container backgrounds accept bare numeric Vimeo IDs;
+            // encoded Code Blocks carry no searchable plain provider name.
+            [ '%vimeo%', '%elementor-action%', '%[fusion_builder_container%', '%[fusion_code%' ],
             array_map(
                 static function ( $marker ) {
                     return '%' . $marker . '%';

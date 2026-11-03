@@ -82,7 +82,15 @@ final class Iframe_Strategy implements Strategy_Interface {
                 $src     = (string) $processor->get_attribute( 'src' );
                 $new_src = self::transfer_universal_params( $src, $context->get_livid_player_url() );
                 $processor->set_attribute( 'src', $new_src );
-                return self::strip_vimeo_player_script( $processor->get_updated_html() );
+                $updated = $processor->get_updated_html();
+                // An unselected Vimeo player may still rely on its SDK. Only
+                // remove the shared script after the final Vimeo iframe moves.
+                foreach ( self::iframe_srcs( $updated, true ) as $remaining_src ) {
+                    if ( is_string( $remaining_src ) && Vimeo_Url_Parser::extract_id( $remaining_src ) !== null ) {
+                        return $updated;
+                    }
+                }
+                return self::strip_vimeo_player_script( $updated );
             }
             $index++;
         }
@@ -93,12 +101,13 @@ final class Iframe_Strategy implements Strategy_Interface {
     /**
      * @return array<int, string|null> src of every iframe, in document order.
      */
-    private static function iframe_srcs( string $html ): array {
+    private static function iframe_srcs( string $html, bool $include_inactive = false ): array {
         $srcs      = [];
+        $inactive  = $include_inactive ? [] : \Livid\Avada\Dynamic_Sources::inactive_html_indexes( $html, 'iframe' );
         $processor = new \WP_HTML_Tag_Processor( $html );
         while ( $processor->next_tag( 'iframe' ) ) {
             $src    = $processor->get_attribute( 'src' );
-            $srcs[] = is_string( $src ) ? $src : null;
+            $srcs[] = ! isset( $inactive[ count( $srcs ) ] ) && is_string( $src ) ? $src : null;
         }
         return $srcs;
     }

@@ -118,6 +118,21 @@ final class Iframe_Renderer {
         return self::oembed_meta( $video_id, $web_url )['title'] ?? null;
     }
 
+    /** Public oEmbed poster, cached separately from long-lived title/dimensions. */
+    public static function thumbnail( string $video_id, string $web_url = '' ): ?string {
+        $web_url = $web_url !== '' ? rtrim( $web_url, '/' ) : Config::web_url();
+        $key = 'livid_thumbnail_' . md5( $web_url . '|' . $video_id );
+        $cached = get_transient( $key );
+        if ( is_string( $cached ) ) {
+            return $cached !== '' ? $cached : null;
+        }
+        $meta = self::fetch_oembed_meta( $video_id, $web_url );
+        $thumbnail = $meta['thumbnail'] ?? '';
+        // Thumbnail URLs can change independently of a video's dimensions.
+        set_transient( $key, $thumbnail, $thumbnail !== '' ? HOUR_IN_SECONDS : 300 );
+        return $thumbnail !== '' ? $thumbnail : null;
+    }
+
     /**
      * Cached oEmbed metadata (ratio, title) per video and origin. Dimensions
      * and titles rarely change, so a hit is served for a month and a miss
@@ -135,11 +150,14 @@ final class Iframe_Renderer {
             return $cached;
         }
 
-        $meta = self::fetch_oembed_meta( $video_id, $web_url );
+        $meta = self::fetch_oembed_meta( $video_id, $web_url ) ?? [];
+        // Posters have their own cache. A poster alone must not turn missing
+        // title/dimensions into a successful, month-long metadata cache entry.
+        unset( $meta['thumbnail'] );
 
-        set_transient( $cache_key, $meta ?? [], $meta ? MONTH_IN_SECONDS : HOUR_IN_SECONDS );
+        set_transient( $cache_key, $meta, $meta ? MONTH_IN_SECONDS : HOUR_IN_SECONDS );
 
-        return $meta ?? [];
+        return $meta;
     }
 
     private static function fetch_oembed_meta( string $video_id, string $web_url ): ?array {
@@ -173,6 +191,17 @@ final class Iframe_Renderer {
         }
         if ( isset( $data['title'] ) && is_string( $data['title'] ) && trim( $data['title'] ) !== '' ) {
             $meta['title'] = trim( wp_strip_all_tags( $data['title'] ) );
+        }
+        if ( isset( $data['thumbnail_url'] ) && is_string( $data['thumbnail_url'] ) ) {
+            $thumbnail = trim( $data['thumbnail_url'] );
+            $parts = wp_parse_url( $thumbnail );
+            if ( is_array( $parts ) && isset( $parts['host'], $parts['scheme'] )
+                && in_array( strtolower( $parts['scheme'] ), [ 'http', 'https' ], true )
+                && ! isset( $parts['user'] ) && ! isset( $parts['pass'] )
+                && ! preg_match( '/[\x00-\x20]/', $thumbnail )
+            ) {
+                $meta['thumbnail'] = $thumbnail;
+            }
         }
 
         return $meta;

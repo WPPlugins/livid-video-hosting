@@ -70,7 +70,7 @@ final class Diagnostics_Report {
 		return [
 			'_about'              => self::about(),
 			'meta'                => [
-				'report_version'   => 3,
+				'report_version'   => 4,
 				'generated_at_gmt' => gmdate( 'c' ),
 				'plugin_version'   => defined( 'LIVID_VERSION' ) ? LIVID_VERSION : 'unknown',
 				'needle'           => self::NEEDLE,
@@ -83,6 +83,9 @@ final class Diagnostics_Report {
 			'migration_gap'       => $this->migration_gap(),
 			'livid_blocks'        => $this->livid_blocks(),
 			'strategy_inputs'     => $this->strategy_inputs( $sweep, $breakdown ),
+			'global_option_audit' => ( new \Livid\Avada\Option_Audit( $this->wpdb ) )->build(),
+			'avada_dynamic_sources' => \Livid\Avada\Dynamic_Audit::build( $this->wpdb ),
+			'avada_legacy_layout_sources' => \Livid\Avada\Legacy_Layout_Guard::audit( $this->wpdb ),
 		];
 	}
 
@@ -101,6 +104,7 @@ final class Diagnostics_Report {
 				'For posts the migration would miss: the post ID, type, status, and which field the Vimeo reference is in.',
 				'A few longer excerpts (up to ~3,200 characters for structured fields) of the embed code / field around each "vimeo" reference, so we can build the fix without asking you for more.',
 				'A count of Livid video blocks already placed on the site, split by whether each block has a video URL set — so we can spot blocks that were added but never given a URL (which render nothing).',
+				'Every Vimeo-matching option record and Avada global-settings leaf: option name, classification, exact field path, encoding, and public video ID or collection path. Private URL hashes and query strings are omitted; the settings values themselves are never included.',
 			],
 			'what_we_do_not_collect' => [
 				'No full post content, page content, or custom-field values — only the truncated excerpts described above.',
@@ -203,6 +207,7 @@ final class Diagnostics_Report {
 			'LearnDash'        => [ 'sfwd-lms/' ],
 			'Tutor LMS'        => [ 'tutor/' ],
 			'WPBakery'         => [ 'js_composer/', 'js_composer_salient/' ],
+			'Avada'            => [ 'avada', 'fusion-builder/', 'fusion-core/' ],
 			'Divi'             => [ 'divi', 'et_builder', 'elegant' ],
 			'Beaver Builder'   => [ 'bb-plugin/', 'fl-builder' ],
 			'Brizy'            => [ 'brizy/' ],

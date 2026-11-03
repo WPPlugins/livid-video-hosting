@@ -10,11 +10,12 @@ WordPress plugin that registers Livid as an oEmbed provider and migrates existin
 - **Gutenberg block** — A first-class **Livid Video** block in the embed category.
 - **Elementor widget** — A first-class **Livid Video** widget, plus Livid URL support in the background Video Link control.
 - **WPBakery element** — A **Livid Video** element and a general-purpose `[livid_video]` shortcode, plus Livid URL support in the row/section/column background video control.
+- **Avada Builder** — An editable **Livid Video** element and `[fusion_livid_video]` shortcode, click-to-load previews, native on-page lightboxes, container backgrounds, and playback controls for supported post/portfolio FlexSlider embeds. Migration covers the static content and metadata fields listed below.
 - **Bricks element** — A **Livid Video** element registered from the plugin (no child theme needed), plus Livid URL support in Bricks' background video and lightbox video controls and in the native Video element's **File URL** / dynamic-data source (including ACF values inside templates and popups), with Bricks' poster click-to-load, iframe title, builder preview and pause-on-popup-close behaviour matched.
 - **Slider Revolution** — Livid as a video type in Slider Revolution 7 video layers and slide backgrounds, with full playback control (autoplay, loop, start/end, volume, mute, next-slide-on-end) driven over the embed's Player.js API.
 - **LearnDash LMS** — Livid lesson and topic embeds work with LearnDash video progression, including resume tracking and completion at the natural end of playback.
 - **Sensei LMS** — Livid iframes in lesson content support required-video completion, automatic lesson completion, and tab-away pausing through Sensei's progression hooks. Tested against Sensei 4.26.4. Course settings and per-block required/optional overrides are respected, including lessons with other supported video providers. Completion requires the player's natural `ended` event; looping videos do not complete lessons. This does not add support for Sensei interactive-video overlays or migrate Sensei-specific custom fields.
-- **Vimeo Migration** — Scan post content, page-builder data (Elementor, WPBakery, Bricks), and LearnDash lesson/topic progression URLs for Vimeo embeds, select which to migrate via the Livid platform, and rewrite them in-place as background jobs.
+- **Vimeo Migration** — Scan post content, page-builder data (Elementor, WPBakery, Avada, Bricks), and LearnDash lesson/topic progression URLs for Vimeo embeds, select which to migrate via the Livid platform, and rewrite them in-place as background jobs.
 
 ## Installation
 
@@ -24,14 +25,16 @@ Install **Livid - Video Hosting** from WordPress.org, or upload the release ZIP 
 
 ### Scope
 
-The scanner searches across all public post types (posts, pages, CPTs) in `publish`, `draft`, `future`, `pending`, and `private` statuses. For each candidate post it reads these sources:
+The scanner searches public post types (posts, pages, CPTs), plus the registered Avada content types `fusion_element`, `fusion_template`, `fusion_tb_section`, and `awb_off_canvas`, in `publish`, `draft`, `future`, `pending`, and `private` statuses. Other private post types are not added. For each candidate post it reads these sources:
 
-- `wp_posts.post_content` — for the classic editor / Gutenberg formats (including WPBakery shortcodes).
+- `wp_posts.post_content` — for the classic editor / Gutenberg formats, WPBakery elements, and supported Avada shortcode attributes.
 - `wp_postmeta._elementor_data` — for pages built with Elementor.
 - `wp_postmeta._bricks_page_content_2` — for pages built with Bricks.
+- `wp_postmeta._fusion` — Avada's `video_url` lightbox URL, raw iframe HTML in `video`, and the active Vimeo `vimeo_id` on Avada Slider records. Other fields remain unchanged.
+- Legacy `pyre_video_url`, `pyre_video`, and active slide `pyre_vimeo_id` — only when Avada still reads the legacy source. Any existing `_fusion` array, including an empty array, takes precedence. Content layouts can also suppress legacy metadata; those potentially inactive sources are excluded and reported for inspection.
 - LearnDash's `lesson_video_url` setting — for lesson and topic video progression, read and written through LearnDash's public settings API.
 
-It does **not** scan options, widgets (sidebars), or arbitrary post meta beyond the builders' data blobs.
+The migration scan does not rewrite global options, widgets, or arbitrary post meta beyond these fields. Diagnostics separately audits every Vimeo-bearing option record and every Avada global-settings leaf, without row or leaf sample limits. It also reports authored dynamic video bindings and their known source owners; it does not execute arbitrary callbacks or rewrite template fallbacks.
 
 ### Embed Formats
 
@@ -46,6 +49,12 @@ Each embed format has a dedicated strategy class that knows how to find and rewr
 | **`[vimeo]` shortcode** | `[vimeo 123]` or `[vimeo url="..."]` | `Vimeo_Shortcode_Strategy` |
 | **Elementor widgets** | Video / HTML / Text Editor widgets containing Vimeo | `Elementor_Strategy` |
 | **WPBakery elements** | `[vc_video]` links and Vimeo iframes in `[vc_raw_html]`/`[vc_raw_js]` blocks | `Wpbakery_Strategy` |
+| **Avada Vimeo elements** | `[fusion_vimeo id="123" /]`, also accepting a Vimeo URL | `Avada_Strategy` |
+| **Avada native URL controls** | Lightbox `video_url`, button/column `link`, container `video_url` | `Avada_Attribute_Strategy` |
+| **Avada post/portfolio video fields** | `_fusion.video_url` and iframe sources in `_fusion.video` | `Avada_Post_Meta_Strategy` |
+| **Avada Slider source** | Active slide `_fusion.type="vimeo"` with `vimeo_id` | `Avada_Slider_Strategy` |
+| **Avada legacy video fields** | Active `pyre_video_url`, `pyre_video`, `pyre_vimeo_id` | `Avada_Legacy_Meta_Strategy` |
+| **Avada encoded Code Blocks** | Base64 `fusion_code` payloads containing supported iframes, anchors, Vimeo elements or native video URL controls | `Avada_Code_Strategy` |
 | **Bricks elements** | Video elements and Vimeo iframes in rich-text elements | `Bricks_Strategy` |
 | **LearnDash progression** | Lesson/topic `lesson_video_url` setting | `Learndash_Video_Strategy` |
 
@@ -90,6 +99,7 @@ Every match a strategy emits carries a locator, and a locator is verified before
 - **ACF fields** are resolved through each post's field reference. Complete URL tokens have independent locators, so multiple videos and duplicate URLs can be selected separately without replacing URL prefixes. Iframe sources receive player URLs; ordinary links receive watch URLs. Changed or ambiguous field definitions produce conflicts. Number controls are excluded because Livid IDs can contain letters; bare numeric IDs remain opt-in for text-like fields.
 
 - **WPBakery** `[vc_video]` shortcodes are converted to `[livid_video]`; Vimeo iframes inside `[vc_raw_html]`/`[vc_raw_js]` blocks are swapped within the base64-encoded payload.
+- **Avada** static `[fusion_vimeo]` shortcodes become `[fusion_livid_video url="…"]`. Native lightbox, button, column and background controls retain their original shortcode and receive a Livid URL. The `_fusion` strategy changes only the selected video field or iframe and snapshots the whole original option map before writeback. Selected duplicates have separate locators, changed source values produce conflicts, and retries recognize the exact replacement. Escaped shortcodes and dynamically bound source attributes are skipped; unrelated title or layout bindings remain intact. Encoded Code Block selections are rewritten inside their payload and retain native base64 storage.
 - **Bricks elements** are rewritten by walking the serialized element list in `_bricks_page_content_2` and mutating the target element by its stable `id`. Video elements are converted to the first-class `livid-video` element (settings re-mapped, underscore-prefixed style settings preserved); rich-text elements keep their type but get their iframe `src` swapped. Signature-verified code elements are deliberately skipped.
 - **LearnDash progression URLs** are replaced with the clean Livid `/embed/…` player URL through LearnDash's public settings API. Other progression settings and lesson content are untouched. Because LearnDash keys partial playback resume data by video URL, learners' in-progress playback positions reset for replaced videos; completed lesson/course records are not modified.
 
@@ -97,6 +107,37 @@ Every match a strategy emits carries a locator, and a locator is verified before
 
 - An in-progress migration can be cancelled from the admin UI. Pending Action Scheduler jobs check a cancellation flag before executing.
 - If the admin leaves the page mid-flow (after selection but before pickup), a "Resume" button appears on return.
+
+## Avada Builder
+
+Add **Livid Video** in Avada Builder, or use `[fusion_livid_video url="https://livid.com/watch/VIDEO_ID" /]`. The element accepts Livid watch, video and embed URLs and has a Live Builder preview. Migration accepts numeric IDs and individual Vimeo URLs in static `[fusion_vimeo]` elements, including paired and self-closing forms nested inside containers and columns.
+
+| Surface | Migration and playback support |
+| --- | --- |
+| Vimeo element | Converts to Livid Video while retaining dimensions, alignment, margins, responsive visibility, CSS class/ID, `title_attribute`, `start_time`, and supported autoplay/mute/loop parameters. |
+| Video facade | Respects explicit `video_facade="on"` / `"off"` or Avada's inherited setting. Loads a Livid thumbnail and an accessible play button; the iframe is created on click. If the thumbnail is unavailable, the button remains usable. |
+| Native lightbox links | Migrates `fusion_lightbox` video URLs and button/column links. Existing on-page galleries and native programmatic iLightbox URL/array calls retain captions, dimensions and navigation; Livid players mount for the active item and unload on change/close. Ordinary button/column links remain links. |
+| Container background | Migrates Vimeo URLs and bare numeric Vimeo IDs in `fusion_builder_container.video_url`. Bound Livid sources are resolved through Avada before playback. Preserves the native container, image fallback and overlay, with cover sizing, mute, loop and aspect ratio controls. |
+| Post/portfolio media | Migrates `_fusion.video_url` and iframe sources in `_fusion.video`. Supported `.full-video` / FlexSlider embeds receive Player.js controls for play/pause, slide changes, and natural ending. Active Slider `vimeo_id` fields and the three verified legacy `pyre_*` sources are scanned separately. |
+| Dynamic sources | Native `fusion_vimeo` resolves its binding through Avada; a trusted Livid URL renders the Livid player with the binding unchanged. Non-source dynamic title/layout settings are retained. Arbitrary source fields and template fallbacks are not automatically rewritten. |
+| Code Blocks | Decodes native base64 `fusion_code` payloads and migrates supported iframe, anchor and Fusion video sources independently. Rendered trusted Livid embed iframes receive playback lifecycle controls. Dynamically bound block content is audited rather than rewritten. |
+| Reusable content | Scans supported elements in registered `fusion_element` library entries, `fusion_template` saved templates, `fusion_tb_section` layout sections and `awb_off_canvas` content, as well as public post types. |
+
+Facade posters come from Livid's public oEmbed metadata, cached by WordPress for an hour (failed lookups for five minutes). Live Builder URL changes use an authenticated same-site metadata endpoint restricted to editors and supported Livid URLs. Preview playback remains available if a poster is missing.
+
+Custom bound iLightBox galleries with global `smartRecognition: true` must initialize after `window.LividAvadaNative` is available. For an instance recovered after earlier initialization, reapply the setting through its adapter-wrapped `instance.setOption({ smartRecognition: true })`; the native API has no option getter, so existing custom global recognition cannot be recovered automatically.
+
+The shared Player.js adapter accepts messages only from the matching iframe and trusted Livid origin. It reconnects after iframe loads, discovers dynamic renders, releases removed players, pauses hidden content, and coordinates supported FlexSlider playback. Native Modal and Off Canvas close events pause playback immediately, including during exit animations. Off Canvas opening rediscovers its content; backgrounds can resume after becoming visible, while ordinary videos wait for the visitor to play them again. An explicit user pause cancels background resume.
+
+Native URL-field rewrites carry supported `autoplay`, `muted`, `loop`, `playsinline`, `dnt` and `transparent` flags, plus a positive start offset. Unsupported Vimeo query parameters are discarded. Explicit native background controls continue to determine autoplay, mute and loop for that container.
+
+Diagnostics v4 adds `global_option_audit`, `avada_dynamic_sources` and `avada_legacy_layout_sources`. The option audit includes all Vimeo-matching rows, classifies cache/history/widget/settings records, and reports exact leaf paths and canonical public video references. Avada language settings, JSON and base64 values are inspected recursively. The dynamic audit reports exact element/attribute paths, known custom-field owners and video IDs, and distinguishes templates whose values depend on the rendering page. The legacy audit lists exact `pyre_*` owners and public video IDs excluded because a content layout or override filter may suppress the field. Global content sections take precedence; custom layout conditions depend on the rendering context, so discovery conservatively excludes legacy sources when such a content layout exists. Header/footer-only layouts do not cause this exclusion. The audit never invokes Avada's mutating metadata promotion or query-dependent layout resolver. Credentials, private URL query/hash values and full settings values are omitted; incomplete traversal or database errors are flagged. Discovery is separate from authorization to rewrite an option or source field.
+
+Use Avada's native Code Block element for raw iframe HTML. On the tested site, placing a literal iframe inside a Text Block prevented Live Builder saves; the same full page saved with that iframe in an encoded Code Block. This integration does not alter Avada's save handler or encode authors' Text Block content.
+
+Remaining limits: global options, widgets, arbitrary dynamic source fields/callbacks, and unrelated private post types are not automatically migrated. Context-dependent bindings stay intact and require inspection of the actual source record. Malformed encoded payloads and dynamically replaced Code Block content are not rewritten. Vimeo-specific structured data, animation controls and arbitrary API parameters are not reproduced by Livid Video. Autoplay remains subject to browser policy and video availability. Keep the plugin active, clear external page caches after migration, and verify each surface used by the site.
+
+The implementation follows [ThemeFusion's element extension example](https://github.com/Theme-Fusion/Fusion-Builder-Sample-Add-On/tree/front-end), [Avada's Vimeo options](https://classic.avada.com/documentation/vimeo-element/) and [its iLightbox integration](https://classic.avada.com/documentation/how-to-show-videos-in-lightbox/). The native source/markup contract was checked against Avada Builder 3.16.2 and Core 5.16.2. Automated tests cover migration, snapshots, rendering and player lifecycle behavior; they do not establish parity across every Avada release or third-party extension.
 
 ## Sensei LMS completion
 
@@ -171,6 +212,13 @@ includes/
   wpbakery/
     class-bootstrap.php            # vc_map + [livid_video] shortcode registration
     class-element-video.php        # First-class Livid Video element
+  avada/
+    class-bootstrap.php            # Early builder mapping and playback assets
+    class-element-video.php        # Livid Video shortcode, facade and controls
+    class-native-surfaces.php      # Native container background integration
+    class-thumbnail.php            # Authenticated Live Builder poster metadata
+    video-view.js                  # Live Builder values and custom view
+    video-preview.php              # Live Builder preview template
   bricks/
     class-bootstrap.php            # Element registration, frontend script, builder i18n
     class-element-video.php        # First-class Livid Video element
@@ -206,12 +254,18 @@ includes/
       class-vimeo-shortcode-strategy.php
       class-elementor-strategy.php
       class-wpbakery-strategy.php
+      class-avada-strategy.php
+      class-avada-attribute-strategy.php
+      class-avada-post-meta-strategy.php
+      class-avada-url-options.php
       class-bricks-strategy.php
       class-learndash-video-strategy.php
       interface-candidate-post-types.php
 assets/
   js/livid-admin.js                # Admin UI: scan, popup coordinator, progress
   js/livid-elementor-background.js # Livid URLs in Elementor background videos
+  js/livid-avada-player.js         # Player.js lifecycle, facade and FlexSlider controls
+  js/livid-avada-native.js         # Native on-page iLightbox and container backgrounds
   js/livid-bricks-frontend.js      # Livid URLs in Bricks background/lightbox videos (File URL videos are swapped server-side in bricks/class-bootstrap.php)
   css/livid-admin.css              # Admin styles
 tests/

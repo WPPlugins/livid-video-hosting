@@ -37,7 +37,8 @@ final class Anchor_Strategy implements Strategy_Interface {
     private static function urls( string $html ): array {
         $tags = new \WP_HTML_Tag_Processor( $html );
         $urls = [];
-        while ( $tags->next_tag( 'a' ) ) { $urls[] = self::url( $tags ); }
+        $inactive = \Livid\Avada\Dynamic_Sources::inactive_html_indexes( $html, 'a' );
+        while ( $tags->next_tag( 'a' ) ) { $urls[] = isset( $inactive[ count( $urls ) ] ) ? null : self::url( $tags ); }
         return $urls;
     }
 
