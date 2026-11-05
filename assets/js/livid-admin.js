@@ -140,7 +140,7 @@ jQuery(document).ready(function ($) {
 
     $skipPageBtn.on('click', function () {
         if (!currentRunId || pageState.next_page === null || pageState.next_page === undefined) return;
-        if (!window.confirm('Skip this batch? Its videos stay on Vimeo. You can find them again with a new search later.')) return;
+        if (!window.confirm('Skip this batch? Its video placements stay unchanged. You can find them again with a new search later.')) return;
         hideContinueActions();
         showLoading('Skipping…');
         $.post(livid_admin.ajax_url, {
@@ -308,7 +308,7 @@ jQuery(document).ready(function ($) {
                     var processed = d.complete + d.failed;
                     var pct = Math.round((processed / d.total) * 100);
                     updateProgressBar(
-                        'Updating… ' + processed + '/' + d.total +
+                        'Updating video placements… ' + processed + '/' + d.total +
                         (d.failed > 0 ? ' (' + d.failed + ' need attention)' : ''),
                         pct
                     );
@@ -357,7 +357,7 @@ jQuery(document).ready(function ($) {
         var remaining = pageState.page_count - pageState.pages_done;
         $continueText.text(
             remaining + (remaining === 1 ? ' batch' : ' batches') +
-            ' of videos still ' + (remaining === 1 ? 'needs' : 'need') +
+            ' of video placements still ' + (remaining === 1 ? 'needs' : 'need') +
             ' to be chosen in Livid' + batchLabel(pageState.next_page) + '.'
         );
         $continueActions.show();
@@ -911,16 +911,23 @@ jQuery(document).ready(function ($) {
 
         var warnings = data.warnings;
         var total = typeof data.total === 'number' ? data.total : (data.matches ? data.matches.length : 0);
+        var unique = typeof data.unique_videos === 'number' ? data.unique_videos : null;
         updatePageState(data);
 
         var summaryHtml = '<h3>What we found</h3>';
-        summaryHtml += '<p>We found <strong>' + total + '</strong> Vimeo video' + (total !== 1 ? 's' : '') + ' across supported content and integrations.</p>';
+        if (unique !== null) {
+            summaryHtml += '<p>We found <strong>' + unique + '</strong> unique Vimeo video' + (unique !== 1 ? 's' : '') +
+                ' in <strong>' + total + '</strong> placement' + (total !== 1 ? 's' : '') + ' across supported content and integrations.</p>';
+        } else {
+            summaryHtml += '<p>We found <strong>' + total + '</strong> Vimeo video placement' + (total !== 1 ? 's' : '') + ' across supported content and integrations.</p>';
+        }
 
         if (total > 0) {
-            summaryHtml += '<p><span class="livid-status-badge livid-status-ready">' + total + ' video' + (total !== 1 ? 's' : '') + ' — choose in Livid below</span></p>';
+            summaryHtml += '<p class="description">A placement is one stored use of a video. The same video can have several placements; a shared layout or grid placement can appear on several pages. Migration progress counts placements.</p>';
+            summaryHtml += '<p><span class="livid-status-badge livid-status-ready">' + total + ' placement' + (total !== 1 ? 's' : '') + ' — choose in Livid below</span></p>';
         }
         if (pageState.page_count > 1) {
-            summaryHtml += '<p class="description">That\'s a lot of videos, so you\'ll choose them in ' + pageState.page_count + ' batches. Livid opens once per batch; each batch starts updating your site as soon as you confirm it.</p>';
+            summaryHtml += '<p class="description">The classic selection flow groups these placements into ' + pageState.page_count + ' batches. Each confirmed batch starts updating your site.</p>';
         }
 
         $('#livid-scan-summary').html(summaryHtml);
@@ -930,14 +937,14 @@ jQuery(document).ready(function ($) {
             for (var key in warnings) {
                 warnHtml += '<li>' + escapeHtml(warnings[key]) + '</li>';
             }
-            warnHtml += '</ul></div>';
+            warnHtml += '</ul><p><a href="#livid-diagnostics">Download diagnostics</a> to review source identities and coverage limits before retiring Vimeo.</p></div>';
             $('#livid-scan-warnings').html(warnHtml);
         } else {
             $('#livid-scan-warnings').html('');
         }
 
         var advisoryHtml = '<div class="notice notice-info inline">' +
-            '<p>We check post content, supported Elementor/WPBakery/Avada/Bricks data, and LearnDash video progression. Videos in sidebars, options, unsupported builders, or other custom fields may need to be updated by hand.</p>' +
+            '<p>These counts cover matched sources: post content, supported Elementor/WPBakery/Divi/Avada/Bricks data, Essential Grid custom Vimeo items, LearnDash video progression, and supported ACF fields when opted in. Videos in sidebars, options, unsupported builders, or other custom fields may need to be updated by hand.</p>' +
             '</div>';
         $('#livid-advisory').html(advisoryHtml);
 
@@ -955,18 +962,18 @@ jQuery(document).ready(function ($) {
     function showMigrationComplete(data) {
         $scanResults.hide();
         hideProgressBar();
-        var statsText = data.complete + ' video' + (data.complete !== 1 ? 's' : '') + ' now use Livid.';
+        var statsText = data.complete + ' video placement' + (data.complete !== 1 ? 's now use' : ' now uses') + ' Livid.';
         if (data.failed > 0) {
-            statsText += ' ' + data.failed + ' need attention.';
+            statsText += ' ' + data.failed + ' placement' + (data.failed !== 1 ? 's need' : ' needs') + ' attention.';
         }
         $('#livid-migration-stats').text(statsText);
 
         var conflicts = data.conflict_items || [];
         if (conflicts.length > 0) {
             var conflictHtml = '<div class="notice notice-warning inline"><p><strong>' +
-                (data.conflicts || conflicts.length) + ' video' + ((data.conflicts || conflicts.length) !== 1 ? 's were' : ' was') +
+                (data.conflicts || conflicts.length) + ' video placement' + ((data.conflicts || conflicts.length) !== 1 ? 's were' : ' was') +
                 ' left unchanged because we couldn\'t tell which embed you picked.</strong> ' +
-                'Open each post to update it by hand, or run a new search after checking it.</p><ul>';
+                'Review each post or grid source to update it by hand, or run a new search after checking it.</p><ul>';
             conflicts.forEach(function (item) {
                 var label = escapeHtml(item.title) + (item.vimeo_id ? ' (Vimeo ' + escapeHtml(item.vimeo_id) + ')' : '');
                 conflictHtml += '<li>' +
@@ -984,7 +991,7 @@ jQuery(document).ready(function ($) {
         }
         if (data.dropped > 0) {
             $('#livid-migration-notice').text(
-                data.dropped + ' selected video' + (data.dropped !== 1 ? 's were' : ' was') +
+                data.dropped + ' selected video placement' + (data.dropped !== 1 ? 's were' : ' was') +
                 ' rejected before editing because the returned migration data was invalid or stale.'
             );
         } else {

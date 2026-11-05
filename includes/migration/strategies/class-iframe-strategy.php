@@ -9,8 +9,6 @@ use Livid\Migration\Vimeo_Url_Parser;
 
 final class Iframe_Strategy implements Strategy_Interface {
 
-    private const UNIVERSAL_PARAMS = [ 'autoplay', 'loop', 'muted' ];
-
     private const VIMEO_SCRIPT_PATTERN = '#\s*<script[^>]+player\.vimeo\.com/api/player\.js[^>]*></script>#i';
 
     public function get_type(): string {
@@ -59,6 +57,7 @@ final class Iframe_Strategy implements Strategy_Interface {
     ): string {
         $locator = $match->get_locator();
         $srcs    = self::iframe_srcs( $post_content );
+        $replacement = Playback_Url_Options::transfer( (string) ( $locator['fingerprint'] ?? '' ), $context->get_livid_player_url() );
 
         $target = Unit_Locator::resolve(
             $locator,
@@ -67,8 +66,8 @@ final class Iframe_Strategy implements Strategy_Interface {
             static function ( $src ) {
                 return is_string( $src ) ? $src : null;
             },
-            static function ( $src ) use ( $context ) {
-                return Unit_Locator::is_player_replacement( $src, $context );
+            static function ( $src ) use ( $replacement ) {
+                return is_string( $src ) && $src === $replacement;
             }
         );
         if ( $target === null ) {
@@ -80,7 +79,7 @@ final class Iframe_Strategy implements Strategy_Interface {
         while ( $processor->next_tag( 'iframe' ) ) {
             if ( $index === $target ) {
                 $src     = (string) $processor->get_attribute( 'src' );
-                $new_src = self::transfer_universal_params( $src, $context->get_livid_player_url() );
+                $new_src = Playback_Url_Options::transfer( $src, $context->get_livid_player_url() );
                 $processor->set_attribute( 'src', $new_src );
                 $updated = $processor->get_updated_html();
                 // An unselected Vimeo player may still rely on its SDK. Only
@@ -112,29 +111,13 @@ final class Iframe_Strategy implements Strategy_Interface {
         return $srcs;
     }
 
-    /**
-     * Carry only universal player params (autoplay, loop, muted) from the
-     * Vimeo src to the Livid embed URL. Vimeo-specific params like badge,
-     * autopause, player_id, and app_id are dropped.
-     */
-    private static function transfer_universal_params( string $vimeo_src, string $livid_url ): string {
-        $vimeo_query = wp_parse_url( $vimeo_src, PHP_URL_QUERY );
-        if ( empty( $vimeo_query ) ) {
-            return $livid_url;
-        }
-
-        parse_str( $vimeo_query, $params );
-        $keep = array_intersect_key( $params, array_flip( self::UNIVERSAL_PARAMS ) );
-
-        if ( empty( $keep ) ) {
-            return $livid_url;
-        }
-
-        $separator = ( strpos( $livid_url, '?' ) !== false ) ? '&' : '?';
-        return $livid_url . $separator . http_build_query( $keep );
-    }
-
     private static function strip_vimeo_player_script( string $html ): string {
+        // Authored playback hooks may construct players dynamically, including
+        // for other embeds absent from the saved markup. Preserve their SDK.
+        // This guard does not claim to translate the Vimeo SDK API to Player.js.
+        if ( preg_match( '/\bVimeo\s*(?:\.\s*Player\b|\[\s*["\']Player["\']\s*\])|(?:\bFroogaloop|\$f)\s*\(|\bdata-vimeo-(?:id|url)\s*=/i', html_entity_decode( $html, ENT_QUOTES, 'UTF-8' ) ) ) {
+            return $html;
+        }
         return preg_replace( self::VIMEO_SCRIPT_PATTERN, '', $html );
     }
 }

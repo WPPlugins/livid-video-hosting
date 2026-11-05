@@ -86,6 +86,8 @@ final class Diagnostics_Report {
 			'global_option_audit' => ( new \Livid\Avada\Option_Audit( $this->wpdb ) )->build(),
 			'avada_dynamic_sources' => \Livid\Avada\Dynamic_Audit::build( $this->wpdb ),
 			'avada_legacy_layout_sources' => \Livid\Avada\Legacy_Layout_Guard::audit( $this->wpdb ),
+			'divi_source_readiness' => \Livid\Divi\Source_Audit::build( $this->wpdb ),
+			'essential_grid_source_readiness' => \Livid\Essential_Grid\Source_Audit::build( $this->wpdb ),
 		];
 	}
 
@@ -105,6 +107,8 @@ final class Diagnostics_Report {
 				'A few longer excerpts (up to ~3,200 characters for structured fields) of the embed code / field around each "vimeo" reference, so we can build the fix without asking you for more.',
 				'A count of Livid video blocks already placed on the site, split by whether each block has a video URL set — so we can spot blocks that were added but never given a URL (which render nothing).',
 				'Every Vimeo-matching option record and Avada global-settings leaf: option name, classification, exact field path, encoding, and public video ID or collection path. Private URL hashes and query strings are omitted; the settings values themselves are never included.',
+				'Divi source readiness: bounded inspection of Divi content, including encoded sources without literal Vimeo text, reporting post/module/field identifiers and review reasons only. Mixed posts remain flagged when another video in the post is detected.',
+				'Essential Grid source readiness: bounded read-only inspection of native grid rows, reporting counts, grid/item identifiers and reasons for reviewing unsupported sources. No grid values or private video hashes are exported by this audit.',
 			],
 			'what_we_do_not_collect' => [
 				'No full post content, page content, or custom-field values — only the truncated excerpts described above.',
@@ -131,7 +135,7 @@ final class Diagnostics_Report {
         try {
             $store = \ActionScheduler_Store::instance();
             $health['queue'] = [];
-            foreach ( [ 'livid_scan_batch', 'livid_migrate_embed', 'livid_v2_schedule_transfer' ] as $hook ) {
+            foreach ( [ 'livid_scan_batch', 'livid_scan_grid_batch', 'livid_migrate_embed', 'livid_v2_schedule_transfer' ] as $hook ) {
                 $counts = [];
                 foreach ( [ 'pending', 'in-progress', 'failed', 'complete', 'canceled' ] as $status ) {
                     $counts[ $status ] = (int) $store->query_actions( [ 'hook' => $hook, 'status' => $status ], 'count' );
@@ -209,6 +213,7 @@ final class Diagnostics_Report {
 			'WPBakery'         => [ 'js_composer/', 'js_composer_salient/' ],
 			'Avada'            => [ 'avada', 'fusion-builder/', 'fusion-core/' ],
 			'Divi'             => [ 'divi', 'et_builder', 'elegant' ],
+			'Essential Grid'   => [ 'essential-grid/' ],
 			'Beaver Builder'   => [ 'bb-plugin/', 'fl-builder' ],
 			'Brizy'            => [ 'brizy/' ],
 			'SiteOrigin'       => [ 'siteorigin-panels/' ],
@@ -235,15 +240,16 @@ final class Diagnostics_Report {
 	private function migration_coverage(): array {
 		$sources = [];
 		foreach ( $this->strategies->all() as $strategy ) {
+			if ( $strategy->get_source() === 'essential_grid' && ! ( new \Livid\Essential_Grid\Grid_Repository( $this->wpdb ) )->is_available() ) {
+				continue;
+			}
 			if ( Scanner::source_is_available( $strategy->get_source() ) ) {
 				$sources[] = $strategy->get_source();
 			}
 		}
 		$sources = array_values( array_unique( $sources ) );
 
-		$public_types  = get_post_types( [ 'public' => true ] );
-		$exclude_types = [ 'revision', 'auto-draft', 'attachment', 'nav_menu_item' ];
-		$enumerated    = array_values( array_diff( $public_types, $exclude_types ) );
+		$enumerated = Scanner::content_post_types();
 
 		$all_types = [];
 		foreach ( get_post_types( [], 'objects' ) as $type ) {
@@ -258,7 +264,7 @@ final class Diagnostics_Report {
 			'sources_scanned'       => $sources,
 			'post_types_enumerated' => $enumerated,
 			'all_post_types'        => $all_types,
-			'note'                  => 'The migration only reads the sources listed above, on enumerated post types. Anything in database_sweep that is NOT one of these sources is invisible to the migration.',
+			'note'                  => 'Post sources are read on the enumerated post types; essential_grid reads custom Vimeo items from the native grid table separately. Anything in database_sweep that is NOT one of these sources is invisible to the migration. A detected video does not prove every source in its post is covered; also review divi_source_readiness, including its completeness flag.',
 		];
 	}
 

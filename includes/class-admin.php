@@ -132,7 +132,7 @@ final class Admin {
                 <?php if ( $last_run !== '' && get_option( "livid_run_{$last_run}_status" ) === 'complete' ) : ?>
                     <details class="livid-last-migration">
                         <summary>Previous migration result</summary>
-                        <p><?php echo esc_html( sprintf( '%d videos updated; %d need attention.',
+                        <p><?php echo esc_html( sprintf( '%d video placements updated; %d need attention.',
                             (int) get_option( "livid_run_{$last_run}_embed_done", 0 ),
                             (int) get_option( "livid_run_{$last_run}_embed_failed", 0 )
                                 + (int) get_option( "livid_run_{$last_run}_embed_conflict", 0 )
@@ -145,7 +145,7 @@ final class Admin {
                 <?php endif; ?>
 
                 <div class="livid-scope-notice">
-                    <p><strong>What we check:</strong> We look for Vimeo in post and page content, supported Elementor/WPBakery/Avada/Bricks data, and LearnDash lesson/topic video progression. Avada coverage includes saved templates, elements, layout sections, Off Canvas content, Code Blocks, and supported video metadata and Slider fields. Diagnostics also audit Avada dynamic sources and global settings; those sources and unrelated custom fields may need manual updates.</p>
+                    <p><strong>What we check:</strong> We look for Vimeo in post and page content, supported Elementor/WPBakery/Divi/Avada/Bricks data, and LearnDash lesson/topic video progression. Divi coverage includes native shortcode Video, Video Slider and Slide fields plus saved Library and Theme Builder layouts; Essential Grid custom Vimeo items are scanned separately; changing a shared grid affects every page using it. Post-based and alternate grid sources require separate review. Avada coverage includes saved templates, elements, layout sections, Off Canvas content, Code Blocks, and supported video metadata and Slider fields. Diagnostics also audit Avada dynamic sources and global settings; those sources and unrelated custom fields may need manual updates.</p>
                 </div>
 
                 <div
@@ -178,7 +178,7 @@ final class Admin {
 
                         <div id="livid-acf-warning" class="notice notice-warning inline" style="display:none;">
                             <p><strong>Read this first.</strong> This changes the value stored in your ACF fields from a Vimeo reference to the Livid equivalent. It does <strong>not</strong> control how your theme or plugins display those fields &mdash; a Livid URL or ID may not behave the way the Vimeo one did. Try it on a staging copy first and check your pages afterwards. Every change is backed up and can be rolled back.</p>
-                            <p class="description">We match Vimeo links in text, textarea, URL, and oEmbed fields. Numeric controls are excluded because Livid IDs can contain letters. Nested fields (repeater, flexible content, groups) and options pages aren&rsquo;t covered yet.</p>
+                            <p class="description">We match Vimeo links in text, textarea, URL, oEmbed, and WYSIWYG fields, including [embed] URLs in rich text. Numeric controls are excluded because Livid IDs can contain letters. Nested fields (repeater, flexible content, groups) and options pages aren&rsquo;t covered yet.</p>
                             <p>
                                 <label>
                                     <input type="checkbox" id="livid-acf-bare-ids" />
@@ -238,7 +238,7 @@ final class Admin {
                 </div>
             </div>
 
-            <div class="livid-diagnostics-section">
+            <div class="livid-diagnostics-section" id="livid-diagnostics">
                 <h2>Need help? Send us a diagnostics report</h2>
                 <p class="description">
                     If some of your Vimeo videos aren&rsquo;t being found, click below to download a report
@@ -480,13 +480,80 @@ final class Admin {
         }
 
         $total    = Scan_Results::count( $run_id );
-        $warnings = get_option( "livid_scan_{$run_id}_warnings", [] );
+        $warnings = (array) get_option( "livid_scan_{$run_id}_warnings", [] );
+        $review   = get_option( "livid_scan_{$run_id}_source_review", [] );
+        if ( is_array( $review ) ) {
+            $warnings = array_merge( $warnings, self::grid_review_warnings( $review ) );
+        }
 
         wp_send_json_success( [
             'total'      => $total,
+            'unique_videos' => self::unique_video_count( $run_id ),
             'page_count' => $total > 0 ? $this->pager->page_count( $run_id ) : 0,
             'warnings'   => $warnings,
         ] );
+    }
+
+    /** Video identity is independent of its source, placement and manifest page. */
+    private static function unique_video_count( string $run_id ): int {
+        $ids = [];
+        foreach ( Scan_Results::all( $run_id ) as $match ) {
+            $id = $match['vimeo_id'] ?? null;
+            if ( ( is_string( $id ) || is_int( $id ) ) && preg_match( '/^[0-9]+$/D', (string) $id ) ) {
+                $ids[ (string) $id ] = true;
+            }
+        }
+        return count( $ids );
+    }
+
+    /** Present the bounded diagnostic audit without exposing stored source values. */
+    private static function grid_review_warnings( array $report ): array {
+        $messages = [
+            'post_source_metadata_requires_review' => 'uses posts as its source. Check the grid\'s source settings and those posts\' video fields; custom-item migration does not cover this source.',
+            'unsupported_source_type' => 'uses an unsupported source type. Review its source settings and update its Vimeo sources manually.',
+            'invalid_source_configuration' => 'has source settings that could not be read safely. Review and repair its source configuration before scanning again.',
+            'invalid_custom_layers' => 'has custom-item data that could not be read safely. Review its custom items before scanning again.',
+            'invalid_custom_item' => 'has custom-item data that could not be read safely. Review this item in Essential Grid before scanning again.',
+            'invalid_custom_vimeo_value' => 'has a Vimeo field with an unsupported data format. Correct the field in Essential Grid before scanning again.',
+            'custom_vimeo_value_not_supported' => 'has a nonempty Vimeo field that is not a supported Vimeo reference. Check the item\'s provider and video source; this field was not included for migration.',
+            'custom_vimeo_in_inactive_item' => 'has a Vimeo value on an item using another media type. Review its media type and any retained video source manually.',
+            'vimeo_item_source_empty' => 'is a Vimeo item with no video source. Set its intended source in Essential Grid if this item should play a video.',
+            'row_inspection_size_limit_reached' => 'exceeded the diagnostic size limit. Review this grid manually; the source audit is incomplete.',
+            'custom_item_limit_reached' => 'exceeded the diagnostic item limit. Review this grid manually; the source audit is incomplete.',
+        ];
+        $warnings = [];
+        $findings = isset( $report['findings'] ) && is_array( $report['findings'] ) ? $report['findings'] : [];
+        // A large set of post-source grids must not hide a specific malformed
+        // custom item. Preserve audit order within each priority group.
+        $specific = [];
+        $general = [];
+        foreach ( $findings as $finding ) {
+            if ( is_array( $finding ) && in_array( $finding['reason'] ?? '', [ 'post_source_metadata_requires_review', 'unsupported_source_type' ], true ) ) {
+                $general[] = $finding;
+            } else {
+                $specific[] = $finding;
+            }
+        }
+        $findings = array_merge( $specific, $general );
+        foreach ( $findings as $finding ) {
+            if ( count( $warnings ) >= 20 ) { break; }
+            if ( ! is_array( $finding ) || ! is_int( $finding['grid_id'] ?? null ) || $finding['grid_id'] <= 0 ) { continue; }
+            $label = 'Essential Grid #' . $finding['grid_id'];
+            if ( isset( $finding['item_index'] ) && is_int( $finding['item_index'] ) && $finding['item_index'] >= 0 ) {
+                // Match the audit's zero-based locator explicitly, rather than
+                // implying a stable item number in a reorderable editor.
+                $label .= ', item index ' . $finding['item_index'] . ' (zero-based)';
+            }
+            $reason = is_string( $finding['reason'] ?? null ) ? $finding['reason'] : '';
+            $warnings[] = $label . ' ' . ( $messages[ $reason ] ?? 'needs manual source review. Download diagnostics for its finding details.' );
+        }
+        if ( count( $findings ) > count( $warnings ) ) {
+            $warnings[] = 'Additional Essential Grid findings are available in diagnostics. Review essential_grid_source_readiness for grid IDs, item indexes and reasons.';
+        }
+        if ( isset( $report['complete'] ) && ! $report['complete'] ) {
+            $warnings[] = 'The Essential Grid source audit was incomplete. Found video counts describe matched placements only; download diagnostics to see the inspection limits and review the remaining sources.';
+        }
+        return $warnings;
     }
 
     /**
@@ -733,9 +800,10 @@ final class Admin {
         foreach ( array_slice( $conflicts, 0, 100 ) as $conflict ) {
             $post_id = (int) ( $conflict['post_id'] ?? 0 );
             $post    = $post_id > 0 ? get_post( $post_id ) : null;
+            $grid_id = (int) ( $conflict['grid_id'] ?? 0 );
             $items[] = [
                 'post_id'   => $post_id,
-                'title'     => $post && $post->post_title !== '' ? $post->post_title : "(post {$post_id})",
+                'title'     => $grid_id > 0 ? "Essential Grid #{$grid_id}" : ( $post && $post->post_title !== '' ? $post->post_title : "(post {$post_id})" ),
                 'edit_link' => $post ? (string) get_edit_post_link( $post_id, 'raw' ) : '',
                 'reason'    => (string) ( $conflict['reason'] ?? '' ),
                 'vimeo_id'  => (string) ( $conflict['vimeo_id'] ?? '' ),

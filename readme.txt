@@ -3,7 +3,7 @@ Tags: video, embed, vimeo, livid, migration
 Requires at least: 6.5
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 2.1.0
+Stable tag: 2.2.0
 License: MIT
 License URI: https://opensource.org/licenses/MIT
 
@@ -22,26 +22,28 @@ Livid is a video hosting platform. This plugin serves two purposes:
 * **Automatic embeds** — Paste any livid.com URL and it auto-embeds
 * **Page builder ready** — Native Livid Video elements for Elementor, WPBakery, Avada Builder, and Bricks, a Livid video type in Slider Revolution, plus a `[livid_video]` shortcode
 * **Avada playback** — Click-to-load previews, existing on-page iLightbox galleries, container video backgrounds, and playback controls for supported post/portfolio FlexSlider embeds
+* **Divi playback** — Native Video, Video Slider and Slide modules retain layouts, overlays and enabled responsive sources; native Text embeds receive Player.js lifecycle hooks. Saved Library, Theme Builder and Overlay sources are included in migration.
+* **ACF scanning (opt-in)** — Top-level text, textarea, URL, oEmbed and WYSIWYG values, preserving rich text and `[embed]` wrappers
 * **Sensei LMS ready** — Required-video completion, automatic lesson completion, and tab-away pausing; repeated required Livid embeds are tracked separately and mixed-provider lessons wait for all required videos
 * **LearnDash ready** — Livid lesson and topic embeds support LearnDash video progression, resume tracking, and completion
-* **Supported-format scanning** — Finds Vimeo iframes, Gutenberg embed blocks, bare URLs, `[embed]` and `[vimeo]` shortcodes, Elementor widgets, WPBakery elements, supported Avada elements and video fields, Bricks elements, and LearnDash lesson/topic progression URLs
+* **Supported-format scanning** — Finds Vimeo iframes, Gutenberg embed blocks, bare URLs, `[embed]` and `[vimeo]` shortcodes, Elementor widgets, WPBakery elements, native Divi shortcode video fields, supported Avada elements and video fields, Bricks elements, and LearnDash lesson/topic progression URLs
 * **Background processing** — Scan and migration run as Action Scheduler jobs so they won't time out on large sites
 * **Safe replacement** — Only replaces the specific videos you select through the Livid migration popup
-* **Rollback data** — Main-content edits create a tagged WordPress revision; supported builder and LearnDash setting edits get an immutable pre-write snapshot
+* **Rollback data** — Every changed source gets an immutable pre-write snapshot; main-content edits also retain tagged WordPress revisions when enabled
 * **Permanent install** — Keep the plugin active for continued Livid embed support
 
 = How It Works =
 
 The plugin registers Livid as an oEmbed provider, which is active immediately upon installation. For migration:
 
-1. Go to Settings > Livid and click "Find Vimeo videos" (or "Search again")
+1. Go to Settings > Livid, enable "Also check ACF custom fields" if needed, then click "Find Vimeo videos" (or "Search again")
 2. The plugin scans supported post content, page-builder data, and LearnDash lesson/topic progression settings for Vimeo embeds
 3. A popup opens where you select which videos to migrate and map them to Livid video IDs
 4. The plugin rewrites the selected embeds in the background
 
 = Scope =
 
-Migration scans and rewrites `post_content`, supported page-builder data for Elementor (`_elementor_data`) and Bricks (`_bricks_page_content_2`), Avada's `_fusion.video_url`, iframe sources in `_fusion.video`, active Slider `vimeo_id` fields and their verified legacy `pyre_*` equivalents, and LearnDash's `lesson_video_url` setting for lessons/topics. It includes public post types and registered Avada saved elements, templates, layout sections and Off Canvas records, in published, scheduled, draft, pending and private statuses. Global theme options, widget content and other post meta are not modified.
+Migration scans and rewrites `post_content`, supported page-builder data for Elementor (`_elementor_data`) and Bricks (`_bricks_page_content_2`), Avada's `_fusion.video_url`, iframe sources in `_fusion.video`, active Slider `vimeo_id` fields and their verified legacy `pyre_*` equivalents, and LearnDash's `lesson_video_url` setting for lessons/topics. It includes public post types, registered Divi Library, Theme Builder and Overlay sources, and registered Avada saved elements, templates, layout sections and Off Canvas records, in published, scheduled, draft, pending and private statuses. With "Also check ACF custom fields" enabled, it also scans top-level text, textarea, URL, oEmbed and WYSIWYG values using each post's field reference. Iframe sources receive player URLs; links and `[embed]` URLs receive watch URLs, with HTML and closing shortcodes preserved. Number controls, nested/group/repeater fields, options-page, user and term fields are excluded. Global theme options, widget content and other post meta are not modified.
 
 == Installation ==
 
@@ -67,7 +69,23 @@ Main-content edits create a WordPress revision tagged with the migration run ID.
 
 = What embed formats are supported? =
 
-Gutenberg embed blocks, raw iframes, bare Vimeo URLs (auto-embeds), `[embed]` and `[vimeo]` shortcodes, Elementor widgets, WPBakery elements (both `[vc_video]` links and Vimeo iframes inside raw-HTML blocks), supported Avada static elements and post/portfolio video fields, Bricks elements (Video elements and Vimeo iframes inside rich-text elements), and LearnDash lesson/topic video-progression URLs.
+Gutenberg embed blocks, raw iframes, bare Vimeo URLs (auto-embeds), `[embed]` and `[vimeo]` shortcodes, Elementor widgets, WPBakery elements (both `[vc_video]` links and Vimeo iframes inside raw-HTML blocks), native Divi shortcode Video, Video Slider and Slide URLs, supported Avada static elements and post/portfolio video fields, Bricks elements (Video elements and Vimeo iframes inside rich-text elements), and LearnDash lesson/topic video-progression URLs.
+
+= Does Divi support Livid? =
+
+Paste a Livid URL into a native Divi Video module. Migration supports static shortcode Video and Video Slider `src` fields, Slide `video_url` fields, and their enabled tablet, phone and hover variants. Modules and design settings remain editable. Native fields in linked global-module instances are skipped; migrate the saved Library source and review selectively unsynced local overrides. Registered Library, Theme Builder header/body/footer and Overlay source content is scanned too. Player.js playback handles overlays, automatic slideshow timers, pause/end/seek/time updates, responsive reloads, hidden players and compatible Video Popup (`vp-a` / `vp-s`) close controls. Authored posters and supported URL privacy/playback options remain intact. Trusted Livid iframes in native Text modules also receive Player.js hooks, including when an opted-in ACF WYSIWYG field supplies the content. After successful content or ACF writeback, only the changed post's derived Divi excerpt/date/first-image metadata is invalidated; rejected writes and no-op retries preserve caches. Keep Livid active after migration and clear external page caches.
+
+Essential Grid 3 galleries and inline players can play trusted Livid URLs through their native interactions, including gallery groups, captions, navigation and close/filter cleanup. Custom-source Vimeo items in Essential Grid's native table are scanned separately and selected by grid, with immutable backups and protection against concurrent edits. Shared grid changes affect every page using that grid. Post-based and alternate grid sources require separate review. Successful writes invalidate the changed grid's native caches; clear external page caches after migration. Arbitrary dynamic sources, background videos, third-party module data, global presets and Divi 5 native blocks are not automatically migrated. Diagnostics include a Divi source-readiness audit so unhandled sources remain visible. Custom Vimeo SDK calls need review.
+
+Enable "Also check ACF custom fields (advanced)" to include supported top-level WYSIWYG and other text-like post fields. Scan results distinguish unique Vimeo videos from source placements. Unsupported or malformed grid values remain unchanged and are reported for review. Nested/repeater/group, options, user and term contexts need separate review.
+
+Tested native baselines are Divi 4.27.4, Essential Grid 3.0.14, Video Popup 1.1.4, ACF 6.5.0 and Divi Machine 8.2.15. Native desktop Chrome checks cover playback hooks, slider/gallery navigation, popup close/reopen, fullscreen and hidden-player cleanup. These checks do not establish support for every version, live editor or consent configuration, physical mobile browsers, or real cloud imports. Divi Machine and other licensed integrations are installed separately and are not bundled. See the plugin README's support matrix for setup and limits.
+
+= Are there known playback limitations? =
+
+Very narrow hosted embeds (observed at 204px wide) can clip fullscreen, picture-in-picture and settings controls when More controls is expanded or after resizing from desktop to a narrow viewport. Core playback still works. This hosted-player issue is not corrected by the WordPress plugin.
+
+Divi slider transitions may replace the outgoing iframe before its player sends a `pause` reply. Playback stops, but custom integrations must not require a `pause` event before iframe replacement or removal.
 
 = Does Avada Builder support Livid? =
 
@@ -108,6 +126,10 @@ The visitor's browser loads Livid players and preview images where they are embe
 These interactions are in line with Livid's [terms of service](https://support.livid.com/article/18-livid-terms-of-service) and [privacy policy](https://support.livid.com/article/17-livid-privacy-policy).
 
 == Changelog ==
+
+= 2.2.0 =
+* Add Divi 4 shortcode Video, Video Slider and Slide migration, including enabled responsive sources and registered Library, Theme Builder and Overlay layouts. Preserve selected occurrences, native modules, playback flags, draft dates, existing slugs and GUIDs. Add Essential Grid custom Vimeo item migration with source-qualified selections, immutable backups, concurrent-edit protection and targeted cache invalidation. Retain large grouped jobs by verified payload reference. Add Player.js playback support for native Divi Video/Text/sliders, compatible Video Popup dialogs, Essential Grid 3 gallery/inline players and supported Divi Machine ACF Item contexts. Preserve layout, manual pause, source flags and explicit iframe permissions; cancel outgoing, hidden and removed players. Deliver bubbling playback events before teardown callbacks so page-level listeners receive inline-player completion. Include top-level ACF WYSIWYG fields under the existing opt-in, preserving rich text and adjacent `[embed]` wrappers. Clear only the changed post's derived Divi caches after successful content or ACF writes. Clarify unique-video and placement counts, ACF scope and source-review warnings. Document tested integration versions and retain unsupported dynamic contexts, Divi 5 blocks and alternate grid sources for review. Gate packaging and publishing on repeatable PHP, JavaScript and production-package checks; keep optional native fixture coverage explicit. Document two known playback limits: very narrow hosted players can clip secondary controls after expanding More controls or resizing; Divi slider iframe replacement stops playback but can precede the player's pause reply. Core playback remains functional; custom integrations must account for iframe removal without a pause event.
+
 
 = 2.1.0 =
 * Add an editable Livid Video element for Avada Builder with native layout controls, title/start settings, inherited click-to-load facades and Live Builder previews. Add Player.js playback handling for hidden/dynamic content and supported post/portfolio FlexSlider embeds, plus adapters for existing on-page iLightbox galleries and container backgrounds. Migrate static Avada Vimeo elements, native lightbox/button/column/background URLs and numeric background IDs, encoded Code Block sources, and the modern `_fusion` post/portfolio and active Slider video fields. Support verified legacy `pyre_*` video fields only while Avada still reads them. Carry supported URL playback flags and start offsets. Include registered Avada library elements, saved templates, layout sections and Off Canvas records in scans. Preserve selected-occurrence locators, safe retries and immutable metadata backups. Keep the shared Vimeo SDK script while the rewritten source still contains unselected Vimeo iframes. Render native dynamically bound Vimeo elements and container backgrounds when Avada resolves their source to a trusted Livid URL, preserving bindings and dynamic layout/title settings. Add unsampled, redacted audits of every Vimeo-bearing option record, Avada dynamic source binding and legacy video field excluded because a content layout may suppress it. Global options and arbitrary dynamic source fields remain audit-only; do not infer a template source owner from a rendered fallback. This adds the documented Avada surfaces, not complete Vimeo-provider parity. Preserve saved URL playback options, skip inactive dynamically replaced fallback content, and protect encoded Code Block selections against content changes and reordering. Handle delayed player events and slider transitions without overriding a visitor's pause, replay completed videos on return, and respect disabled slideshow rotation. Custom bound lightboxes using global smart recognition must initialize after the adapter or reapply their recognition setting through its wrapped API.

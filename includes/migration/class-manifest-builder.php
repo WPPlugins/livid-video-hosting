@@ -78,13 +78,12 @@ final class Manifest_Builder {
             || ! isset( $payload['embed_id'], $payload['post_id'], $payload['embed_type'], $payload['vimeo_id'], $payload['locator'] )
             || ! is_string( $payload['embed_id'] )
             || $payload['embed_id'] === ''
-            || ! is_numeric( $payload['post_id'] )
-            || (int) $payload['post_id'] <= 0
             || ! is_string( $payload['embed_type'] )
             || $payload['embed_type'] === ''
             || ! is_string( $payload['vimeo_id'] )
             || preg_match( '/^\d+$/', $payload['vimeo_id'] ) !== 1
             || ! is_array( $payload['locator'] )
+            || ! Embed_Match::valid_source_identity( $payload['post_id'], $payload['embed_type'], $payload['locator'] )
         ) {
             throw new \RuntimeException( 'Malformed external_ref payload' );
         }
@@ -107,7 +106,8 @@ final class Manifest_Builder {
 
     private function to_manifest_item( array $match_data ): array {
         $post_id  = (int) $match_data['post_id'];
-        $post     = get_post( $post_id );
+        $is_grid  = ( $match_data['type'] ?? '' ) === 'essential_grid';
+        $post     = ! $is_grid && $post_id > 0 ? get_post( $post_id ) : null;
         $title    = $post && (string) $post->post_title !== '' ? (string) $post->post_title : "(post {$post_id})";
         $title    = self::clip( $title, self::LABEL_MAX );
         $vimeo_id = $match_data['vimeo_id'];
@@ -121,6 +121,13 @@ final class Manifest_Builder {
             $post_group['url'] = $link;
         }
         $groups = [ $post_group ];
+
+        if ( $is_grid ) {
+            $grid_id = (int) ( $match_data['locator']['grid_id'] ?? 0 );
+            $name    = $match_data['display']['grid_name'] ?? '';
+            $title   = self::clip( 'Essential Grid: ' . ( is_string( $name ) && $name !== '' ? $name : "#{$grid_id}" ), self::LABEL_MAX );
+            $groups  = [ [ 'key' => "essential_grid:{$grid_id}", 'label' => $title ] ];
+        }
 
         // Cluster ACF matches under the field they came from so they read
         // distinctly from render-controlled embeds in the selection UI.

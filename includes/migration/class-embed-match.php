@@ -46,6 +46,23 @@ final class Embed_Match {
         return $this->post_id;
     }
 
+    /** Source-qualified queue identity; custom-table rows are never post IDs. */
+    public function get_source_key(): string {
+        return $this->type === 'essential_grid'
+            ? 'essential_grid:' . (int) ( $this->locator['grid_id'] ?? 0 )
+            : 'post:' . $this->post_id;
+    }
+
+    public static function valid_source_identity( $post_id, string $type, array $locator ): bool {
+        if ( $type === 'essential_grid' ) {
+            return ( $post_id === 0 || $post_id === '0' )
+                && isset( $locator['grid_id'] )
+                && ( is_int( $locator['grid_id'] ) || is_string( $locator['grid_id'] ) )
+                && preg_match( '/^[1-9][0-9]*$/D', (string) $locator['grid_id'] ) === 1;
+        }
+        return is_numeric( $post_id ) && (int) $post_id > 0;
+    }
+
     public function get_type(): string {
         return $this->type;
     }

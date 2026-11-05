@@ -51,6 +51,8 @@ final class Selection_Processor {
 
         $matches_to_enqueue  = [];
         $contexts_to_enqueue = [];
+        $refs_to_enqueue     = [];
+        $enqueue_failures    = [];
         $seen_refs           = [];
 
         $selection = $pickup_response['selection'] ?? [];
@@ -78,8 +80,9 @@ final class Selection_Processor {
                 $payload = $this->manifest_builder->decode_external_ref( $item['externalRef'] );
                 self::validate_payload( $payload );
 
-                $post = get_post( $payload['post_id'] );
-                if ( ! $post ) {
+                // Custom-table sources are checked by their worker against the
+                // current row. Never resolve a grid ID through WordPress posts.
+                if ( $payload['embed_type'] !== 'essential_grid' && ! get_post( $payload['post_id'] ) ) {
                     throw new \RuntimeException( 'Post no longer exists' );
                 }
 
@@ -104,6 +107,7 @@ final class Selection_Processor {
                 $seen_refs[ $item['externalRef'] ] = true;
                 $matches_to_enqueue[]  = $match;
                 $contexts_to_enqueue[] = $context;
+                $refs_to_enqueue[]     = $item['externalRef'];
                 $queued++;
             } catch ( \Throwable $e ) {
                 $dropped[] = [
@@ -117,6 +121,10 @@ final class Selection_Processor {
 
         if ( ! empty( $matches_to_enqueue ) ) {
             $this->migrate_job->schedule_batch( $matches_to_enqueue, $contexts_to_enqueue, $run_id );
+            foreach ( $this->migrate_job->get_enqueue_failures() as $index => $reason ) {
+                --$queued;
+                $enqueue_failures[] = [ 'externalRef' => $refs_to_enqueue[ $index ], 'reason' => $reason ];
+            }
 
             $previous_items = get_option( "livid_run_{$run_id}_dropped_items", [] );
             $previous_items = is_array( $previous_items ) ? $previous_items : [];
@@ -132,6 +140,8 @@ final class Selection_Processor {
             'run_id'       => $run_id,
             'queued_count' => $queued,
             'dropped'      => $dropped,
+            // Already counted in embed_failed; do not double-count as dropped.
+            'enqueue_failures' => $enqueue_failures,
         ];
     }
 
@@ -144,9 +154,6 @@ final class Selection_Processor {
         if ( ! isset( $payload['embed_id'] ) || ! is_string( $payload['embed_id'] ) || $payload['embed_id'] === '' ) {
             throw new \RuntimeException( 'Malformed embed ID' );
         }
-        if ( ! isset( $payload['post_id'] ) || ! is_numeric( $payload['post_id'] ) || (int) $payload['post_id'] <= 0 ) {
-            throw new \RuntimeException( 'Malformed post ID' );
-        }
         if ( ! isset( $payload['embed_type'] ) || ! is_string( $payload['embed_type'] ) || $payload['embed_type'] === '' ) {
             throw new \RuntimeException( 'Malformed embed type' );
         }
@@ -155,6 +162,9 @@ final class Selection_Processor {
         }
         if ( ! isset( $payload['locator'] ) || ! is_array( $payload['locator'] ) ) {
             throw new \RuntimeException( 'Malformed embed locator' );
+        }
+        if ( ! isset( $payload['post_id'] ) || ! Embed_Match::valid_source_identity( $payload['post_id'], $payload['embed_type'], $payload['locator'] ) ) {
+            throw new \RuntimeException( 'Malformed source identity' );
         }
     }
 }

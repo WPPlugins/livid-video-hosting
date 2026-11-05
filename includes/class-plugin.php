@@ -22,6 +22,8 @@ use Livid\Migration\Strategies\Vimeo_Shortcode_Strategy;
 use Livid\Migration\Strategies\Elementor_Strategy;
 use Livid\Migration\Strategies\Anchor_Strategy;
 use Livid\Migration\Strategies\Wpbakery_Strategy;
+use Livid\Migration\Strategies\Divi_Strategy;
+use Livid\Migration\Strategies\Essential_Grid_Strategy;
 use Livid\Migration\Strategies\Avada_Strategy;
 use Livid\Migration\Strategies\Avada_Attribute_Strategy;
 use Livid\Migration\Strategies\Avada_Post_Meta_Strategy;
@@ -75,6 +77,8 @@ final class Plugin {
         new Block();
         new \Livid\Elementor\Bootstrap();
         new \Livid\WPBakery\Bootstrap();
+        new \Livid\Divi\Bootstrap();
+        new \Livid\Essential_Grid\Bootstrap();
         new \Livid\Bricks\Bootstrap();
         new \Livid\RevSlider\Bootstrap();
         new \Livid\LearnDash\Bootstrap();
@@ -128,6 +132,8 @@ final class Plugin {
         $this->strategies->register( new Vimeo_Shortcode_Strategy() );
         $this->strategies->register( new Elementor_Strategy() );
         $this->strategies->register( new Wpbakery_Strategy() );
+        $this->strategies->register( new Divi_Strategy() );
+        $this->strategies->register( new Essential_Grid_Strategy() );
         $this->strategies->register( new Avada_Strategy() );
         $this->strategies->register( new Avada_Attribute_Strategy() );
         $this->strategies->register( new Avada_Post_Meta_Strategy() );

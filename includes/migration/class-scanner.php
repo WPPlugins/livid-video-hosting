@@ -14,6 +14,24 @@ final class Scanner {
         $this->strategies = $strategies;
     }
 
+    /** Public content and registered builder layouts that render on public pages. */
+    public static function content_post_types(): array {
+        $builder_types = array_intersect(
+            [
+                'fusion_template', 'fusion_element', 'fusion_tb_section', 'awb_off_canvas',
+                'et_pb_layout', 'et_header_layout', 'et_body_layout', 'et_footer_layout',
+                // Divi Overlays renders these saved native modules on public
+                // pages, even when a site hides the CPT from public queries.
+                'divi_overlay',
+            ],
+            get_post_types()
+        );
+        return array_values( array_diff(
+            array_unique( array_merge( get_post_types( [ 'public' => true ] ), $builder_types ) ),
+            [ 'revision', 'auto-draft', 'attachment', 'nav_menu_item' ]
+        ) );
+    }
+
     /**
      * Scan a single post for Vimeo embeds across all registered strategies.
      *
@@ -39,6 +57,9 @@ final class Scanner {
             }
 
             $source = $strategy->get_source();
+            if ( $source === 'essential_grid' ) {
+                continue;
+            }
             if ( ! self::source_is_available( $source ) ) {
                 continue;
             }
@@ -55,6 +76,26 @@ final class Scanner {
                 continue;
             }
             $matches = array_merge( $matches, $strategy->scan( $post_id, $content ) );
+        }
+        return $matches;
+    }
+
+    public function has_grid_source(): bool {
+        foreach ( $this->strategies->all() as $strategy ) {
+            if ( $strategy->get_source() === 'essential_grid' ) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Read-only scanning of a custom-table row supplied by Grid_Repository. */
+    public function scan_grid( array $row ): array {
+        $matches = [];
+        foreach ( $this->strategies->all() as $strategy ) {
+            if ( $strategy->get_source() === 'essential_grid' ) {
+                $matches = array_merge( $matches, $strategy->scan( (int) $row['id'], wp_json_encode( $row ) ) );
+            }
         }
         return $matches;
     }

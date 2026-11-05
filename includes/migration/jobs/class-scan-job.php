@@ -6,6 +6,7 @@ defined( 'ABSPATH' ) || exit;
 
 use Livid\Migration\Scan_Results;
 use Livid\Migration\Scanner;
+use Livid\Essential_Grid\Grid_Repository;
 use Livid\Migration\Strategies\Acf_Field_Strategy;
 use Livid\Migration\Strategies\Wpbakery_Strategy;
 
@@ -13,16 +14,23 @@ final class Scan_Job {
 
     private const BATCH_SIZE = 500;
     private const HOOK       = 'livid_scan_batch';
+    private const GRID_HOOK  = 'livid_scan_grid_batch';
+    private const GRID_BATCH_SIZE = 50;
 
     /** @var Scanner */
     private $scanner;
 
-    public function __construct( Scanner $scanner ) {
+    /** @var Grid_Repository|null */
+    private $grids;
+
+    public function __construct( Scanner $scanner, ?Grid_Repository $grids = null ) {
         $this->scanner = $scanner;
+        $this->grids   = $grids;
     }
 
     public function register(): void {
         add_action( self::HOOK, [ $this, 'handle' ], 10, 2 );
+        add_action( self::GRID_HOOK, [ $this, 'handle_grids' ], 10, 2 );
     }
 
     /**
@@ -38,6 +46,13 @@ final class Scan_Job {
         }
         if ( stripos( implode( ' ', $plugins ), 'vimeography' ) !== false ) {
             $warnings['vimeography'] = 'Vimeography galleries store Vimeo sources in separate tables and are not migrated. Rebuild these galleries before closing your Vimeo account.';
+        }
+        if ( stripos( implode( ' ', $plugins ), 'essential-grid/' ) !== false ) {
+            $warnings['essential_grid'] = 'Essential Grid custom Vimeo items are scanned separately and grouped by grid. A selected grid change affects every page using that shared grid. Post-based grids, alternate source types and custom hooks require separate review in database_sweep and strategy_inputs. Clear Essential Grid and page caches after migration.';
+        }
+        if ( in_array( strtolower( (string) get_option( 'template', '' ) ), [ 'divi', 'extra' ], true )
+            || stripos( implode( ' ', $plugins ), 'divi-builder/' ) !== false ) {
+            $warnings['divi'] = 'Divi migration covers static shortcode Video, Video Slider and Slide URLs, including saved Library and Theme Builder layouts. Dynamic source fields, selectively unsynced global-module overrides, background video fields, third-party galleries and Divi 5 native block data need separate review in diagnostics.';
         }
         if ( stripos( implode( ' ', $plugins ), 'fusion-builder/' ) !== false || stripos( implode( ' ', $plugins ), 'fusion-core/' ) !== false ) {
             $warnings['avada'] = 'Avada dynamic source fields, global settings and legacy fields potentially suppressed by content layouts are audited separately and are not automatically rewritten. Review global_option_audit, avada_dynamic_sources and avada_legacy_layout_sources in diagnostics before retiring Vimeo; runtime playback support does not establish source migration.';
@@ -65,19 +80,10 @@ final class Scan_Job {
 
         global $wpdb;
 
-        $public_types  = get_post_types( [ 'public' => true ] );
-        $exclude_types = [ 'revision', 'auto-draft', 'attachment', 'nav_menu_item' ];
-        // Avada renders saved elements, layout sections and off-canvas content
-        // from private post types. Only include these known, registered types;
-        // unrelated private application data is outside the content scan.
-        $avada_types   = array_intersect(
-            [ 'fusion_template', 'fusion_element', 'fusion_tb_section', 'awb_off_canvas' ],
-            get_post_types()
-        );
-        $include_types = array_values( array_diff( array_unique( array_merge( $public_types, $avada_types ) ), $exclude_types ) );
+        $include_types = Scanner::content_post_types();
 
         if ( empty( $include_types ) ) {
-            update_option( "livid_run_{$run_id}_status", 'awaiting_selection' );
+            $this->finish_posts( $run_id );
             return;
         }
 
@@ -239,7 +245,60 @@ final class Scan_Job {
                 "livid-migration-{$run_id}"
             );
         } else {
+            $this->finish_posts( $run_id );
+        }
+    }
+
+    private function finish_posts( string $run_id ): void {
+        if ( ! $this->scanner->has_grid_source() ) {
             update_option( "livid_run_{$run_id}_status", 'awaiting_selection' );
+            return;
+        }
+        \as_enqueue_async_action( self::GRID_HOOK, [ 'run_id' => $run_id, 'after_id' => 0 ], "livid-migration-{$run_id}" );
+    }
+
+    /** Custom-table rows have a separate keyset cursor and never become posts. */
+    public function handle_grids( string $run_id, int $after_id ): void {
+        if ( get_option( "livid_run_{$run_id}_status" ) === 'cancelled'
+            || get_option( "livid_run_{$run_id}_cancelled" ) ) {
+            return;
+        }
+        $repository = $this->grids ?? new Grid_Repository();
+        $warnings   = (array) get_option( "livid_scan_{$run_id}_warnings", [] );
+        try {
+            if ( ! $repository->is_available() ) {
+                if ( isset( $warnings['essential_grid'] ) ) {
+                    $warnings['essential_grid_unavailable'] = 'Essential Grid custom storage could not be read with the supported schema. No grid sources were scanned; inspect diagnostics before migrating galleries.';
+                }
+                update_option( "livid_scan_{$run_id}_warnings", $warnings, false );
+                update_option( "livid_run_{$run_id}_status", 'awaiting_selection' );
+                return;
+            }
+            $rows    = $repository->fetch_page( $after_id, self::GRID_BATCH_SIZE );
+            $matches = [];
+            $cursor  = $after_id;
+            foreach ( $rows as $row ) {
+                if ( (int) $row['id'] <= $cursor ) {
+                    throw new \RuntimeException( 'Essential Grid scan cursor did not advance.' );
+                }
+                $cursor = (int) $row['id'];
+                foreach ( $this->scanner->scan_grid( $row ) as $match ) {
+                    $matches[] = $match->to_array();
+                }
+            }
+            Scan_Results::append( $run_id, $matches );
+            if ( count( $rows ) === self::GRID_BATCH_SIZE ) {
+                \as_enqueue_async_action( self::GRID_HOOK, [ 'run_id' => $run_id, 'after_id' => $cursor ], "livid-migration-{$run_id}" );
+            } else {
+                // Reuse the existing bounded, read-only diagnostics audit once,
+                // then present its safe grid/item identities with scan results.
+                update_option( "livid_scan_{$run_id}_source_review", \Livid\Essential_Grid\Source_Audit::build( $GLOBALS['wpdb'] ?? null, $repository ), false );
+                update_option( "livid_run_{$run_id}_status", 'awaiting_selection' );
+            }
+        } catch ( \Throwable $error ) {
+            $warnings['essential_grid_scan_failed'] = 'Essential Grid scanning failed. Resolve the failed livid_scan_grid_batch action and run a new scan; these results are incomplete.';
+            update_option( "livid_scan_{$run_id}_warnings", $warnings, false );
+            throw $error;
         }
     }
 }

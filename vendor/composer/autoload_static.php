@@ -4,7 +4,7 @@
 
 namespace Composer\Autoload;
 
-class ComposerStaticInit7cb77b64f664b4e96d1589ce272d8c5d
+class ComposerStaticInitd8a28afa1beae1b1a97ae0a0ee0d92fc
 {
     public static $classMap = array (
         'Composer\\InstalledVersions' => __DIR__ . '/..' . '/composer/InstalledVersions.php',
@@ -25,9 +25,14 @@ class ComposerStaticInit7cb77b64f664b4e96d1589ce272d8c5d
         'Livid\\Config' => __DIR__ . '/../..' . '/includes/class-config.php',
         'Livid\\Diagnostics' => __DIR__ . '/../..' . '/includes/class-diagnostics.php',
         'Livid\\Diagnostics_Report' => __DIR__ . '/../..' . '/includes/class-diagnostics-report.php',
+        'Livid\\Divi\\Bootstrap' => __DIR__ . '/../..' . '/includes/divi/class-bootstrap.php',
+        'Livid\\Divi\\Source_Audit' => __DIR__ . '/../..' . '/includes/divi/class-source-audit.php',
         'Livid\\Elementor\\Bootstrap' => __DIR__ . '/../..' . '/includes/elementor/class-bootstrap.php',
         'Livid\\Elementor\\Dynamic_Video_Skin' => __DIR__ . '/../..' . '/includes/elementor/class-dynamic-video-skin.php',
         'Livid\\Elementor\\Widget_Video' => __DIR__ . '/../..' . '/includes/elementor/class-widget-video.php',
+        'Livid\\Essential_Grid\\Bootstrap' => __DIR__ . '/../..' . '/includes/essential-grid/class-bootstrap.php',
+        'Livid\\Essential_Grid\\Grid_Repository' => __DIR__ . '/../..' . '/includes/essential-grid/class-grid-repository.php',
+        'Livid\\Essential_Grid\\Source_Audit' => __DIR__ . '/../..' . '/includes/essential-grid/class-source-audit.php',
         'Livid\\Iframe_Renderer' => __DIR__ . '/../..' . '/includes/class-iframe-renderer.php',
         'Livid\\LearnDash\\Bootstrap' => __DIR__ . '/../..' . '/includes/learndash/class-bootstrap.php',
         'Livid\\Migration\\Embed_Match' => __DIR__ . '/../..' . '/includes/migration/class-embed-match.php',
@@ -60,11 +65,14 @@ class ComposerStaticInit7cb77b64f664b4e96d1589ce272d8c5d
         'Livid\\Migration\\Strategies\\Bare_Url_Strategy' => __DIR__ . '/../..' . '/includes/migration/strategies/class-bare-url-strategy.php',
         'Livid\\Migration\\Strategies\\Bricks_Strategy' => __DIR__ . '/../..' . '/includes/migration/strategies/class-bricks-strategy.php',
         'Livid\\Migration\\Strategies\\Candidate_Post_Types_Interface' => __DIR__ . '/../..' . '/includes/migration/strategies/interface-candidate-post-types.php',
+        'Livid\\Migration\\Strategies\\Divi_Strategy' => __DIR__ . '/../..' . '/includes/migration/strategies/class-divi-strategy.php',
         'Livid\\Migration\\Strategies\\Elementor_Strategy' => __DIR__ . '/../..' . '/includes/migration/strategies/class-elementor-strategy.php',
+        'Livid\\Migration\\Strategies\\Essential_Grid_Strategy' => __DIR__ . '/../..' . '/includes/migration/strategies/class-essential-grid-strategy.php',
         'Livid\\Migration\\Strategies\\Gutenberg_Embed_Strategy' => __DIR__ . '/../..' . '/includes/migration/strategies/class-gutenberg-embed-strategy.php',
         'Livid\\Migration\\Strategies\\Iframe_Strategy' => __DIR__ . '/../..' . '/includes/migration/strategies/class-iframe-strategy.php',
         'Livid\\Migration\\Strategies\\Learndash_Video_Strategy' => __DIR__ . '/../..' . '/includes/migration/strategies/class-learndash-video-strategy.php',
         'Livid\\Migration\\Strategies\\Meta_Keys_Provider' => __DIR__ . '/../..' . '/includes/migration/strategies/interface-meta-keys-provider.php',
+        'Livid\\Migration\\Strategies\\Playback_Url_Options' => __DIR__ . '/../..' . '/includes/migration/strategies/class-playback-url-options.php',
         'Livid\\Migration\\Strategies\\Strategy_Interface' => __DIR__ . '/../..' . '/includes/migration/strategies/interface-strategy.php',
         'Livid\\Migration\\Strategies\\Vimeo_Shortcode_Strategy' => __DIR__ . '/../..' . '/includes/migration/strategies/class-vimeo-shortcode-strategy.php',
         'Livid\\Migration\\Strategies\\Wp_Embed_Shortcode_Strategy' => __DIR__ . '/../..' . '/includes/migration/strategies/class-wp-embed-shortcode-strategy.php',
@@ -85,7 +93,7 @@ class ComposerStaticInit7cb77b64f664b4e96d1589ce272d8c5d
     public static function getInitializer(ClassLoader $loader)
     {
         return \Closure::bind(function () use ($loader) {
-            $loader->classMap = ComposerStaticInit7cb77b64f664b4e96d1589ce272d8c5d::$classMap;
+            $loader->classMap = ComposerStaticInitd8a28afa1beae1b1a97ae0a0ee0d92fc::$classMap;
 
         }, null, ClassLoader::class);
     }

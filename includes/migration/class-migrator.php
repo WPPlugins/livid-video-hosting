@@ -5,6 +5,7 @@ namespace Livid\Migration;
 defined( 'ABSPATH' ) || exit;
 
 use Livid\Migration\Strategies\Candidate_Post_Types_Interface;
+use Livid\Essential_Grid\Grid_Repository;
 
 final class Migrator {
 
@@ -17,9 +18,12 @@ final class Migrator {
     /** @var Migration_Backup */
     private $backup;
 
-    public function __construct( Strategy_Registry $strategies, ?Migration_Backup $backup = null ) {
+    private $grids;
+
+    public function __construct( Strategy_Registry $strategies, ?Migration_Backup $backup = null, ?Grid_Repository $grids = null ) {
         $this->strategies = $strategies;
         $this->backup     = $backup ?? new Migration_Backup();
+        $this->grids      = $grids;
     }
 
     /**
@@ -42,14 +46,18 @@ final class Migrator {
 
         self::log( "[$run_id] Starting migration of embed {$embed_id} (type={$type}, vimeo={$vimeo_id}) in post {$post_id}" );
 
+        $strategy = $this->strategies->get( $type );
+        $source   = $strategy->get_source();
+        if ( $source === 'essential_grid' ) {
+            $this->migrate_grid( $match, $context, $strategy );
+            return;
+        }
+
         $post = get_post( $post_id );
         if ( ! $post ) {
             self::log( "[$run_id] FAIL: Post {$post_id} not found" );
             throw new \RuntimeException( esc_html( sprintf( 'Post %d not found', $post_id ) ) );
         }
-
-        $strategy = $this->strategies->get( $type );
-        $source   = $strategy->get_source();
 
         if (
             $strategy instanceof Candidate_Post_Types_Interface
@@ -112,6 +120,58 @@ final class Migrator {
         }
     }
 
+    /** A native custom grid row is an entity, never a WordPress post. */
+    private function migrate_grid( Embed_Match $match, Rewrite_Context $context, Strategies\Strategy_Interface $strategy ): void {
+        $run_id = $context->get_migration_run_id();
+        $locator = $match->get_locator();
+        $grid_id = $locator['grid_id'] ?? null;
+        if ( $match->get_type() !== 'essential_grid' || $match->get_post_id() !== 0
+            || ( ! is_int( $grid_id ) && ! is_string( $grid_id ) ) || ! preg_match( '/^[1-9][0-9]*$/D', (string) $grid_id )
+            || (int) $grid_id <= 0 || (string) (int) $grid_id !== (string) $grid_id || ! Unit_Locator::is_v2( $locator ) ) {
+            self::record_conflict( $run_id, $match, 'The Essential Grid selection has an invalid source identity. Run a new search.' );
+            return;
+        }
+        $grid_id = (int) $grid_id;
+        $grids = $this->grids ?? new Grid_Repository();
+        try {
+            $row = $grids->fetch( $grid_id );
+            if ( $row === null ) {
+                self::record_conflict( $run_id, $match, 'The selected Essential Grid no longer exists. Run a new search.' );
+                return;
+            }
+            $original = Grid_Repository::encode( $row );
+            $rewritten = $strategy->rewrite( $original, $match, $context );
+            if ( $rewritten === $original ) {
+                self::increment_counter( $run_id, 'embed_done' );
+                return;
+            }
+            $replacement = json_decode( $rewritten, true );
+            if ( ! is_array( $replacement ) || array_keys( $replacement ) !== array_keys( $row ) ) {
+                throw new \RuntimeException( 'Essential Grid rewrite returned an invalid row.' );
+            }
+            foreach ( $row as $field => $value ) {
+                if ( $field !== 'layers' && $replacement[ $field ] !== $value ) {
+                    throw new \RuntimeException( 'Essential Grid rewrite changed an unselected field.' );
+                }
+            }
+            if ( ! is_string( $replacement['layers'] ) ) { throw new \RuntimeException( 'Essential Grid rewrite returned invalid layers.' ); }
+            if ( ! $this->backup->snapshot_entity( 'essential_grid', $grid_id, 'essential_grid', $original, $rewritten, $context ) ) {
+                throw new \RuntimeException( 'Essential Grid immutable backup could not be saved.' );
+            }
+            if ( ! $grids->compare_and_swap_layers( $row, $replacement ) ) {
+                self::record_conflict( $run_id, $match, 'The Essential Grid changed before writeback. Run a new search.' );
+                return;
+            }
+            self::increment_counter( $run_id, 'embed_done' );
+        } catch ( Locator_Conflict_Exception $e ) {
+            self::record_conflict( $run_id, $match, $e->getMessage() );
+        } catch ( \Throwable $e ) {
+            // A failed entity write must not fall through to any post API.
+            self::log( "[$run_id] FAIL: Essential Grid {$grid_id} could not be migrated" );
+            self::increment_counter( $run_id, 'embed_failed' );
+        }
+    }
+
     /**
      * Write the rewritten content back to its source field and run any
      * side-effects (revisions for post_content; cache invalidation for
@@ -126,7 +186,16 @@ final class Migrator {
         string $run_id
     ): bool {
         if ( $source === 'post_content' ) {
-            $revision_hook = function ( $revision_id ) use ( $context ) {
+            // Revisions may be disabled, pruned, or only capture the new value.
+            // Keep the first source value for this run independently of them.
+            if ( ! $this->backup->snapshot( $post, $source, $original_content, $new_content, $context ) ) {
+                self::log( "[$run_id] FAIL: could not persist an immutable post_content backup on post {$post->ID}" );
+                return false;
+            }
+            $revision_hook = function ( $revision_id, $parent_id ) use ( $context, $post ) {
+                if ( (int) $parent_id !== (int) $post->ID ) {
+                    return;
+                }
                 update_metadata(
                     'post',
                     $revision_id,
@@ -134,19 +203,38 @@ final class Migrator {
                     $context->get_migration_run_id()
                 );
             };
-            add_action( '_wp_put_post_revision', $revision_hook );
+            // A content-only update must not HTML-encode an imported GUID or
+            // re-unique its existing slug. Preserve the selected post's identity.
+            $preserve_identity = static function ( $data, $postarr ) use ( $post ) {
+                if ( (int) ( $postarr['ID'] ?? 0 ) === (int) $post->ID ) {
+                    if ( isset( $post->guid ) ) {
+                        $data['guid'] = wp_slash( $post->guid );
+                    }
+                    if ( isset( $post->post_name ) ) {
+                        $data['post_name'] = wp_slash( $post->post_name );
+                    }
+                }
+                return $data;
+            };
+            add_action( '_wp_put_post_revision', $revision_hook, 10, 2 );
+            add_filter( 'wp_insert_post_data', $preserve_identity, PHP_INT_MAX, 2 );
+            try {
+                $result = wp_update_post( [
+                    'ID'           => $post->ID,
+                    'post_content' => wp_slash( $new_content ),
+                    // Prevent core from resetting floating draft dates to now.
+                    'edit_date'    => true,
+                ], true );
+            } finally {
+                remove_action( '_wp_put_post_revision', $revision_hook );
+                remove_filter( 'wp_insert_post_data', $preserve_identity, PHP_INT_MAX );
+            }
 
-            $result = wp_update_post( [
-                'ID'           => $post->ID,
-                'post_content' => wp_slash( $new_content ),
-            ], true );
-
-            remove_action( '_wp_put_post_revision', $revision_hook );
-
-            if ( is_wp_error( $result ) ) {
-                self::log( "[$run_id] FAIL: wp_update_post error: " . $result->get_error_message() );
+            if ( is_wp_error( $result ) || ! $result ) {
+                self::log( "[$run_id] FAIL: wp_update_post did not save post {$post->ID}" );
                 return false;
             }
+            self::invalidate_divi_cache( (int) $post->ID );
             return true;
         }
 
@@ -297,11 +385,24 @@ final class Migrator {
             // Dynamic Elementor widgets can render ACF values on this post.
             self::invalidate_elementor_cache( (int) $post->ID, '_elementor_data' );
             self::invalidate_oembed_cache( (int) $post->ID );
+            self::invalidate_divi_cache( (int) $post->ID );
             self::log( "[$run_id] OK: ACF field {$meta_key} on post {$post->ID} migrated (embed {$match->get_embed_id()})" );
             self::increment_counter( $run_id, 'embed_done' );
         } else {
             self::log( "[$run_id] FAIL: ACF writeback failed for {$meta_key} on post {$post->ID}" );
             self::increment_counter( $run_id, 'embed_failed' );
+        }
+    }
+
+    /**
+     * Divi caches rendered excerpts, including embeds from dynamic ACF fields.
+     * Its editor-only et_save_post hook is not fired by a migration worker.
+     * Invalidate only derived metadata on the source post after a saved change;
+     * never rewrite cached HTML as if it were an independently owned embed.
+     */
+    private static function invalidate_divi_cache( int $post_id ): void {
+        foreach ( [ '_et_pb_truncate_post', '_et_pb_truncate_post_date', '_et_pb_first_image' ] as $key ) {
+            delete_post_meta( $post_id, $key );
         }
     }
 
@@ -371,13 +472,18 @@ final class Migrator {
         $conflicts = get_option( $option, [] );
         $conflicts = is_array( $conflicts ) ? $conflicts : [];
         if ( count( $conflicts ) < self::MAX_RECORDED_CONFLICTS ) {
-            $conflicts[] = [
+            $record = [
                 'embed_id' => $match->get_embed_id(),
                 'post_id'  => $match->get_post_id(),
                 'type'     => $match->get_type(),
                 'vimeo_id' => $match->get_vimeo_id(),
                 'reason'   => $reason,
             ];
+            if ( $match->get_type() === 'essential_grid' ) {
+                $record['source'] = 'essential_grid';
+                $record['grid_id'] = (int) ( $match->get_locator()['grid_id'] ?? 0 );
+            }
+            $conflicts[] = $record;
             update_option( $option, $conflicts, false );
         }
     }

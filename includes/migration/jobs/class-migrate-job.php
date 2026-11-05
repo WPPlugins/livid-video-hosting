@@ -15,6 +15,12 @@ class Migrate_Job {
     /** @var Migrator */
     private $migrator;
 
+    /** @var array<int, string> Failures keyed by the input match index. */
+    private $enqueue_failures = [];
+
+    // The bundled Action Scheduler DB store accepts at most 8,000 JSON bytes.
+    private const MAX_INLINE_ARGS_BYTES = 8000;
+
     public function __construct( Migrator $migrator ) {
         $this->migrator = $migrator;
     }
@@ -35,6 +41,7 @@ class Migrate_Job {
      * @param string            $run_id   Migration run ID.
      */
     public function schedule_batch( array $matches, array $contexts, string $run_id ): void {
+        $this->enqueue_failures = [];
         update_option( "livid_run_{$run_id}_status", 'migrating' );
         update_option(
             "livid_run_{$run_id}_embed_total",
@@ -46,20 +53,78 @@ class Migrate_Job {
 
         $by_post = [];
         foreach ( $matches as $i => $match ) {
-            $pid = $match->get_post_id();
+            $pid = $match->get_source_key();
             $by_post[ $pid ]['items'][] = [
                 'match'   => $match->to_array(),
                 'context' => $contexts[ $i ]->to_array(),
             ];
+            $by_post[ $pid ]['indices'][] = $i;
         }
 
-        foreach ( $by_post as $items ) {
-            \as_enqueue_async_action(
-                self::HOOK,
-                [ 'items' => $items['items'], 'run_id' => $run_id ],
-                "livid-migration-{$run_id}"
-            );
+        foreach ( $by_post as $source => $group ) {
+            try {
+                $args = [ 'items' => $group['items'], 'run_id' => $run_id ];
+                $encoded = wp_json_encode( $args );
+                if ( ! is_string( $encoded ) ) {
+                    throw new \RuntimeException( 'Migration job could not be encoded.' );
+                }
+                if ( strlen( $encoded ) > self::MAX_INLINE_ARGS_BYTES ) {
+                    $digest = hash( 'sha256', $encoded );
+                    $name = self::payload_option_name( $run_id, $digest );
+                    // Retain immutable payloads with the run's backup/history
+                    // records: completed or cancelled AS actions can be retried.
+                    // They must not expire while a queued action references them.
+                    if ( ! add_option( $name, $args, '', false ) && get_option( $name, null ) !== $args ) {
+                        throw new \RuntimeException( 'Migration job payload could not be saved.' );
+                    }
+                    $args['items'] = [ 'payload_ref' => $name, 'sha256' => $digest,
+                        'source_key' => $source, 'count' => count( $group['items'] ) ];
+                }
+                if ( ! \as_enqueue_async_action( self::HOOK, $args, "livid-migration-{$run_id}" ) ) {
+                    throw new \RuntimeException( 'Migration job could not be queued.' );
+                }
+            } catch ( \Throwable $e ) {
+                foreach ( $group['indices'] as $index ) {
+                    $this->enqueue_failures[ $index ] = 'Migration job could not be queued. Retry this selection.';
+                }
+                self::increment_failure( $run_id, count( $group['items'] ) );
+                self::log( "[{$run_id}] FAIL: could not enqueue source {$source}" );
+            }
         }
+    }
+
+    /** @return array<int, string> Failures from the most recent schedule_batch. */
+    public function get_enqueue_failures(): array {
+        return $this->enqueue_failures;
+    }
+
+    private static function payload_option_name( string $run_id, string $digest ): string {
+        return 'livid_queue_' . hash( 'sha256', $run_id . '\0' . $digest );
+    }
+
+    /** Resolve an immutable payload without accepting another run or source. */
+    private static function load_payload( array $reference, string $run_id ): array {
+        $digest = $reference['sha256'] ?? '';
+        $name = $reference['payload_ref'] ?? '';
+        if ( ! is_string( $digest ) || ! preg_match( '/^[a-f0-9]{64}$/D', $digest )
+            || $name !== self::payload_option_name( $run_id, $digest ) ) {
+            throw new \RuntimeException( 'Invalid migration job payload reference.' );
+        }
+        $payload = get_option( $name, null );
+        $encoded = wp_json_encode( $payload );
+        if ( ! is_array( $payload ) || ! is_string( $encoded ) || ! hash_equals( $digest, hash( 'sha256', $encoded ) )
+            || ( $payload['run_id'] ?? null ) !== $run_id || ! isset( $payload['items'] ) || ! is_array( $payload['items'] )
+            || ! $payload['items'] || count( $payload['items'] ) !== ( $reference['count'] ?? null ) ) {
+            throw new \RuntimeException( 'Migration job payload is missing or changed.' );
+        }
+        foreach ( $payload['items'] as $item ) {
+            $match = Embed_Match::from_array( $item['match'] );
+            $context = Rewrite_Context::from_array( $item['context'] );
+            if ( $match->get_source_key() !== ( $reference['source_key'] ?? null ) || $context->get_migration_run_id() !== $run_id ) {
+                throw new \RuntimeException( 'Migration job payload crosses source or run boundaries.' );
+            }
+        }
+        return $payload['items'];
     }
 
     /**
@@ -81,6 +146,16 @@ class Migrate_Job {
         if ( get_option( "livid_run_{$run_id}_cancelled" ) ) {
             self::log( "[{$run_id}] SKIP: run cancelled" );
             return;
+        }
+
+        if ( is_array( $items ) && isset( $items['payload_ref'] ) ) {
+            try {
+                $items = self::load_payload( $items, $run_id );
+            } catch ( \Throwable $e ) {
+                self::increment_failure( $run_id, max( 1, (int) ( $items['count'] ?? 1 ) ) );
+                self::log( "[{$run_id}] FAIL: migration job payload unavailable or invalid" );
+                return;
+            }
         }
 
         foreach ( $items as $item ) {
@@ -119,10 +194,10 @@ class Migrate_Job {
         }
     }
 
-    private static function increment_failure( string $run_id ): void {
+    private static function increment_failure( string $run_id, int $count = 1 ): void {
         $option = "livid_run_{$run_id}_embed_failed";
         $value  = (int) get_option( $option, 0 );
-        update_option( $option, $value + 1, false );
+        update_option( $option, $value + $count, false );
     }
 
     private static function log( string $message ): void {

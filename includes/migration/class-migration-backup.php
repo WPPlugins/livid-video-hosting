@@ -3,7 +3,7 @@
 namespace Livid\Migration;
 
 /**
- * Immutable snapshots for migration sources WordPress revisions do not cover.
+ * Immutable snapshots independent of WordPress revision settings and retention.
  *
  * Each run/post/source gets its own non-autoloaded option. add_option() makes
  * creation atomic, and retries accept the existing record without replacing
@@ -76,5 +76,42 @@ final class Migration_Backup {
             . $post_id
             . '_'
             . substr( hash( 'sha256', $source ), 0, 20 );
+    }
+
+    /** Native entities have their own identity; they are never fake WP posts. */
+    public function snapshot_entity(
+        string $entity_type,
+        int $entity_id,
+        string $source,
+        string $original_value,
+        string $replacement_value,
+        Rewrite_Context $context
+    ): bool {
+        if ( ! preg_match( '/^[a-z][a-z0-9_]*$/D', $entity_type ) || $entity_id <= 0 || $source === '' ) { return false; }
+        $name = self::entity_option_name( $context->get_migration_run_id(), $entity_type, $entity_id, $source );
+        $valid = static function ( $value ) use ( $entity_type, $entity_id, $source, $context ): bool {
+            return is_array( $value ) && ( $value['version'] ?? null ) === 2
+                && ( $value['run_id'] ?? '' ) === $context->get_migration_run_id()
+                && ( $value['entity_type'] ?? '' ) === $entity_type && ( $value['entity_id'] ?? null ) === $entity_id
+                && ( $value['source'] ?? '' ) === $source
+                && isset( $value['original_value'], $value['replacement_value'] )
+                && is_string( $value['original_value'] ) && is_string( $value['replacement_value'] );
+        };
+        $existing = get_option( $name, null );
+        if ( $existing !== null ) { return $valid( $existing ); }
+        $snapshot = [
+            'version' => 2, 'run_id' => $context->get_migration_run_id(),
+            'entity_type' => $entity_type, 'entity_id' => $entity_id, 'source' => $source,
+            'original_value' => $original_value, 'replacement_value' => $replacement_value,
+            'initiating_user_id' => $context->get_initiating_user_id(), 'created_at' => gmdate( 'c' ),
+        ];
+        if ( add_option( $name, $snapshot, '', false ) ) { return true; }
+        return $valid( get_option( $name, null ) );
+    }
+
+    public static function entity_option_name( string $run_id, string $entity_type, int $entity_id, string $source ): string {
+        $identity = $entity_type . '|' . $entity_id . '|' . $source;
+        return self::OPTION_PREFIX . preg_replace( '/[^a-zA-Z0-9_-]/', '', $run_id )
+            . '_entity_' . substr( hash( 'sha256', $identity ), 0, 32 );
     }
 }

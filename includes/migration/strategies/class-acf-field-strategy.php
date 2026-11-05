@@ -15,7 +15,7 @@ use Livid\Migration\Vimeo_Url_Parser;
  * — how a theme/template/block consumes the field is outside our control, so
  * the admin surface gates this behind explicit, caveated opt-in.
  *
- * v1 handles top-level scalar fields only (text/textarea/url/oembed). Nested
+ * Handles top-level scalar fields only (text/textarea/url/oembed/wysiwyg). Nested
  * fields (repeater/flexible/group) and options-page values are out of scope.
  *
  * Two detection modes:
@@ -39,7 +39,7 @@ final class Acf_Field_Strategy implements Strategy_Interface, Meta_Keys_Provider
 
     // Discover numeric definitions too so duplicate names resolve accurately,
     // but never migrate numeric controls to alphanumeric Livid IDs.
-    private const SCALAR_TYPES = [ 'text', 'textarea', 'url', 'oembed', 'number' ];
+    private const SCALAR_TYPES = [ 'text', 'textarea', 'url', 'oembed', 'wysiwyg', 'number' ];
 
     /** @var array<string, array{key: string, label: string, type: string}>|null */
     private $fields_cache = null;
@@ -156,7 +156,10 @@ final class Acf_Field_Strategy implements Strategy_Interface, Meta_Keys_Provider
 
     /** All URL tokens, including non-Vimeo URLs, keep occurrence positions stable. */
     private static function url_units( string $value ): array {
-        preg_match_all( '~(?<![a-z0-9_./:?&%-])(?:https?:)?//[^\s"\'<>\\\\]+~i', $value, $matches, PREG_OFFSET_CAPTURE );
+        // A rich-text [embed] URL may directly touch its closing shortcode.
+        // Keep that delimiter out of the URL token, including when a query
+        // string would otherwise make the parser accept it as part of the URL.
+        preg_match_all( '~(?<![a-z0-9_./:?&%-])(?:https?:)?//(?:(?!\[/embed\])[^\s"\'<>\\\\])+~i', $value, $matches, PREG_OFFSET_CAPTURE );
         return array_map( static function ( $hit ) { return [ 'text' => $hit[0], 'offset' => $hit[1] ]; }, $matches[0] );
     }
 
