@@ -1,5 +1,11 @@
 # @livid/vimeo-migrator-wordpress
 
+## 2.2.1
+
+### Patch Changes
+
+- 2d6c47d: Fix missing fullscreen controls on Livid URLs pasted into Avada text elements. Preserve the real iframe source through Avada's lazy loader for oEmbed and rendered Livid embeds, using browser-native lazy loading while retaining existing permissions, sizing, and playback behavior.
+
 ## 2.2.0
 
 ### Minor Changes

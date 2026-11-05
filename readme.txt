@@ -3,7 +3,7 @@ Tags: video, embed, vimeo, livid, migration
 Requires at least: 6.5
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 2.2.0
+Stable tag: 2.2.1
 License: MIT
 License URI: https://opensource.org/licenses/MIT
 
@@ -126,6 +126,9 @@ The visitor's browser loads Livid players and preview images where they are embe
 These interactions are in line with Livid's [terms of service](https://support.livid.com/article/18-livid-terms-of-service) and [privacy policy](https://support.livid.com/article/17-livid-privacy-policy).
 
 == Changelog ==
+
+= 2.2.1 =
+* Fix missing fullscreen controls on Livid URLs pasted into Avada text elements. Preserve the real iframe source through Avada's lazy loader for oEmbed and rendered Livid embeds, using browser-native lazy loading while retaining existing permissions, sizing, and playback behavior.
 
 = 2.2.0 =
 * Add Divi 4 shortcode Video, Video Slider and Slide migration, including enabled responsive sources and registered Library, Theme Builder and Overlay layouts. Preserve selected occurrences, native modules, playback flags, draft dates, existing slugs and GUIDs. Add Essential Grid custom Vimeo item migration with source-qualified selections, immutable backups, concurrent-edit protection and targeted cache invalidation. Retain large grouped jobs by verified payload reference. Add Player.js playback support for native Divi Video/Text/sliders, compatible Video Popup dialogs, Essential Grid 3 gallery/inline players and supported Divi Machine ACF Item contexts. Preserve layout, manual pause, source flags and explicit iframe permissions; cancel outgoing, hidden and removed players. Deliver bubbling playback events before teardown callbacks so page-level listeners receive inline-player completion. Include top-level ACF WYSIWYG fields under the existing opt-in, preserving rich text and adjacent `[embed]` wrappers. Clear only the changed post's derived Divi caches after successful content or ACF writes. Clarify unique-video and placement counts, ACF scope and source-review warnings. Document tested integration versions and retain unsupported dynamic contexts, Divi 5 blocks and alternate grid sources for review. Gate packaging and publishing on repeatable PHP, JavaScript and production-package checks; keep optional native fixture coverage explicit. Document two known playback limits: very narrow hosted players can clip secondary controls after expanding More controls or resizing; Divi slider iframe replacement stops playback but can precede the player's pause reply. Core playback remains functional; custom integrations must account for iframe removal without a pause event.

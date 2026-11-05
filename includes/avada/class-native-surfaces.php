@@ -13,6 +13,9 @@ final class Native_Surfaces {
         add_filter( 'do_shortcode_tag', [ $this, 'code_players' ], 10, 2 );
         add_filter( 'do_shortcode_tag', [ $this, 'lightboxes' ], 20 );
         add_filter( 'the_content', [ $this, 'lightboxes' ], 20 );
+        add_filter( 'embed_oembed_html', [ $this, 'preserve_iframe_sources' ], 30 );
+        // Fusion_Images replaces iframe sources at the_content priority 999.
+        add_filter( 'the_content', [ $this, 'preserve_iframe_sources' ], 998 );
     }
 
     public function enqueue(): void {
@@ -149,6 +152,34 @@ final class Native_Surfaces {
                 if ( $html->get_attribute( 'loading' ) === null ) {
                     $html->set_attribute( 'loading', 'lazy' );
                 }
+            }
+        }
+        return $html->get_updated_html();
+    }
+
+    /**
+     * Keep fullscreen available for pasted URLs and other rendered Livid embeds.
+     * Avada's loader leaves src pointing at an SVG while navigating the frame
+     * separately. The allow="fullscreen" policy then targets that placeholder's
+     * origin instead of the player. Use native browser lazy loading instead,
+     * including for cached oEmbed responses, without changing player permissions
+     * or opting ordinary embeds into Avada's playback lifecycle.
+     */
+    public function preserve_iframe_sources( string $output ): string {
+        if ( ! defined( 'FUSION_BUILDER_VERSION' ) && ! function_exists( 'fusion_builder_map' ) ) {
+            return $output;
+        }
+        $html = new \WP_HTML_Tag_Processor( $output );
+        while ( $html->next_tag( 'IFRAME' ) ) {
+            $src = $html->get_attribute( 'src' );
+            if ( ! is_string( $src ) || ! self::is_livid_url( $src )
+                || ! preg_match( '~^/embed/[A-Za-z0-9_-]+/?$~D', wp_parse_url( $src, PHP_URL_PATH ) ?? '' )
+            ) {
+                continue;
+            }
+            $html->add_class( 'disable-lazyload' );
+            if ( $html->get_attribute( 'loading' ) === null ) {
+                $html->set_attribute( 'loading', 'lazy' );
             }
         }
         return $html->get_updated_html();
