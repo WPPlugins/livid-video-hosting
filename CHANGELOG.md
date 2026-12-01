@@ -1,5 +1,11 @@
 # @livid/vimeo-migrator-wordpress
 
+## 2.2.2
+
+### Patch Changes
+
+- 61cddb4: Restore video source settings in Slider Revolution 7.2.15 and preserve the Livid video tab in earlier Slider Revolution 7 editors.
+
 ## 2.2.1
 
 ### Patch Changes

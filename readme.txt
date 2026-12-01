@@ -3,7 +3,7 @@ Tags: video, embed, vimeo, livid, migration
 Requires at least: 6.5
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 2.2.1
+Stable tag: 2.2.2
 License: MIT
 License URI: https://opensource.org/licenses/MIT
 
@@ -126,6 +126,9 @@ The visitor's browser loads Livid players and preview images where they are embe
 These interactions are in line with Livid's [terms of service](https://support.livid.com/article/18-livid-terms-of-service) and [privacy policy](https://support.livid.com/article/17-livid-privacy-policy).
 
 == Changelog ==
+
+= 2.2.2 =
+* Restore video source settings in Slider Revolution 7.2.15 and preserve the Livid video tab in earlier Slider Revolution 7 editors.
 
 = 2.2.1 =
 * Fix missing fullscreen controls on Livid URLs pasted into Avada text elements. Preserve the real iframe source through Avada's lazy loader for oEmbed and rendered Livid embeds, using browser-native lazy loading while retaining existing permissions, sizing, and playback behavior.

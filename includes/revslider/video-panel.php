@@ -9,10 +9,11 @@
 
 defined( 'ABSPATH' ) || exit;
 
-if ( ! defined( 'RS_PLUGIN_PATH' ) ) {
-    return;
-}
-
 ob_start();
-include RS_PLUGIN_PATH . 'admin/includes/modals/elements/video.php';
-echo \Livid\RevSlider\Bootstrap::inject_livid_controls( ob_get_clean() ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+try {
+    // Keep the vendor loader's scope available to the original template.
+    require \Livid\RevSlider\Bootstrap::video_panel_template();
+} finally {
+    $livid_video_panel_html = ob_get_clean();
+}
+echo \Livid\RevSlider\Bootstrap::inject_livid_controls( $livid_video_panel_html ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped

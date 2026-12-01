@@ -33,13 +33,13 @@
 		return false;
 	}
 
-	function editingLividLayer() {
+	function layerVideo(key) {
 		try {
 			var SR7 = window.SR7;
-			var layer = SR7 && SR7.layer && SR7.editing && SR7.layer.get(SR7.editing.layer);
-			return !!(layer && layer.bg && layer.bg.video && layer.bg.video.type === 'livid');
+			var layer = SR7 && SR7.layer && SR7.editing && SR7.layer.get(key == null ? SR7.editing.layer : key);
+			return layer && layer.bg && layer.bg.video;
 		} catch (e) {
-			return false;
+			return null;
 		}
 	}
 
@@ -52,7 +52,8 @@
 	var originalCapture = window._tpt.captureVideoFrameFromURL;
 	if (typeof originalCapture === 'function' && !originalCapture.__lividWrapped) {
 		var wrapped = function (src) {
-			if (typeof src === 'string' && (isLividHost(src) || editingLividLayer())) {
+			var video = layerVideo();
+			if (typeof src === 'string' && (isLividHost(src) || (video && video.type === 'livid'))) {
 				return Promise.resolve('');
 			}
 			return originalCapture.apply(this, arguments);
@@ -149,44 +150,47 @@
 		SR7.editor.add.showSubmenu = wrappedShow;
 	}
 
-	/**
-	 * Preserve the Livid URL across video-type tab switches.
-	 *
-	 * SR's `resetsrc` (fired on tab change) caches the current src into a
-	 * per-type slot — `_cacheHTML5` / `_cacheYT` / `_cacheVimeo` — and restores
-	 * the target type's slot. It has no branch for "livid", so leaving the
-	 * Livid tab drops the URL and returning never restores it. This wraps
-	 * resetsrc to give Livid the same `_cacheLivid` treatment: stash a Livid
-	 * URL before SR clears it, restore it when the Livid tab is reselected.
-	 */
 	var videoNs = SR7.editor.elements && SR7.editor.elements.video;
 	if (videoNs && typeof videoNs.resetsrc === 'function' && !videoNs.resetsrc.__lividWrapped) {
 		var originalReset = videoNs.resetsrc;
-		var wrappedReset = function () {
-			var lk = window.SR7 && SR7.editing && SR7.editing.layer;
-			try {
-				var layer = SR7.layer.get(lk);
-				var src = layer && layer.bg && layer.bg.video && layer.bg.video.src;
-				if (src && window._tpt.isValidLividUrl(src)) {
-					_tpt.obj.set({ path: 'bg.video._cacheLivid', env: 'layer', value: src, track: false });
-				}
-			} catch (e) { /* nothing to stash */ }
+		var cacheKeys = { html5: '_cacheHTML5', youtube: '_cacheYT', vimeo: '_cacheVimeo', tiktok: '_cacheTikTok', livid: '_cacheLivid' };
+		var pendingSwitch;
 
-			var restore = function () {
-				try {
-					var layer = SR7.layer.get(lk);
-					if (layer && layer.bg && layer.bg.video && layer.bg.video.type === 'livid') {
-						_tpt.obj.set({ path: 'bg.video.src', env: 'layer', value: layer.bg.video._cacheLivid || '', track: false });
-						SR7.editor.elements.video.updateSrc();
-						SR7.forms.populate();
-					}
-				} catch (e) { /* leave as-is */ }
-			};
+		// SR writes the new type before calling resetsrc. Capture the old type
+		// while it is unambiguous: a bare ID can be valid for several providers.
+		document.addEventListener('click', function (event) {
+			var tab = event.target.closest && event.target.closest('sr-tabs-wrap[r="bg.video.type"] > sr-tab');
+			if (!tab) return;
+			pendingSwitch = null;
+			var video = layerVideo();
+			var to = tab.getAttribute('data-v');
+			if (video && to !== video.type && (to === 'livid' || video.type === 'livid')) {
+				pendingSwitch = { video: video, from: video.type, to: to };
+			}
+		}, true);
 
-			var ret = originalReset.apply(this, arguments);
-			if (ret && typeof ret.then === 'function') ret.then(restore);
-			else restore();
-			return ret;
+		var wrappedReset = function (layerKey) {
+			var change = SR7.undoRedo && SR7.undoRedo.isUndoRedoOperation && SR7.undoRedo.currentChange;
+			if (!change && !pendingSwitch) return originalReset.apply(this, arguments);
+			if (change && change.selected) layerKey = change.selected.layer;
+			if (layerKey == null || typeof layerKey === 'object') layerKey = SR7.editing.layer;
+			var video = layerVideo(layerKey);
+			var from;
+			if (change && video) {
+				if (video.type === change.oldValue) from = change.value;
+				else if (video.type === change.value) from = change.oldValue;
+			} else if (video && pendingSwitch && pendingSwitch.video === video && pendingSwitch.to === video.type) {
+				from = pendingSwitch.from;
+			}
+			pendingSwitch = null;
+			if (video && from !== video.type && Object.prototype.hasOwnProperty.call(cacheKeys, from) && (from === 'livid' || video.type === 'livid')) {
+				video[cacheKeys[from]] = video.src;
+				// An empty source tells SR to restore the native provider's cache and
+				// defaults. For Livid we supply the source before SR updates the player.
+				video.src = video.type === 'livid' ? video._cacheLivid || '' : '';
+				if (video.type === 'livid' && layerKey === SR7.editing.layer) SR7.forms.populate();
+			}
+			return originalReset.apply(this, arguments);
 		};
 		wrappedReset.__lividWrapped = true;
 		videoNs.resetsrc = wrappedReset;

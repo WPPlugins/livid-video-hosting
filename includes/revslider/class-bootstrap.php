@@ -28,6 +28,8 @@ use Livid\Config;
  */
 final class Bootstrap {
 
+    private static $video_panel_template = '';
+
     public function __construct() {
         add_filter( 'revslider_modify_panel_map', [ $this, 'override_video_panel' ], 10, 2 );
         add_action( 'admin_enqueue_scripts', [ $this, 'enqueue_editor_assets' ], 100 );
@@ -41,36 +43,82 @@ final class Bootstrap {
      * controls stay untouched.
      */
     public function override_video_panel( $config, $handle ) {
-        if ( 'sr_elements_video' !== $handle || ! is_array( $config ) ) {
+        if ( 'sr_elements_video' !== $handle || ! is_array( $config ) || ! is_array( $config['map'] ?? null )
+            || ! is_string( $config['map'][ $handle ] ?? null ) || ! is_string( $config['path'] ?? null ) ) {
             return $config;
         }
-        $config['path']                       = LIVID_PLUGIN_DIR . 'includes/revslider/';
-        $config['map']['sr_elements_video']   = 'video-panel.php';
+
+        // SR moved its modals under core/admin in 7.2.15. Use the same
+        // mapping SR itself would require, including an earlier add-on's override.
+        $template = realpath( $config['path'] . $config['map'][ $handle ] );
+        if ( false === $template || __DIR__ . '/video-panel.php' === $template || ! is_file( $template ) || ! is_readable( $template ) ) {
+            return $config;
+        }
+
+        self::$video_panel_template = $template;
+        $config['path']             = __DIR__ . '/';
+        $config['map'][ $handle ]   = 'video-panel.php';
         return $config;
+    }
+
+    public static function video_panel_template(): string {
+        return self::$video_panel_template;
     }
 
     /**
      * Inject the Livid tab and settings into SR's video panel markup.
      *
-     * String-transforms rather than forking the template so SR's controls
-     * survive their updates. If SR restructures the tab block the injection
-     * quietly no-ops and the panel is served unmodified.
+     * The older panel ends with Vimeo. The newer panel adds TikTok and uses
+     * a different change-event attribute. Borrowing the last native tab
+     * preserves the installed editor's events and shared video controls.
      */
     public static function inject_livid_controls( string $html ): string {
-        if ( ! preg_match( '#<sr-tabs-wrap r="bg\.video\.type".*?</sr-tabs-wrap>#s', $html, $m, PREG_OFFSET_CAPTURE ) ) {
+        if ( ! preg_match( '#<sr-tabs-wrap\b[^>]*\sr=(["\'])bg\.video\.type\1[^>]*>.*?</sr-tabs-wrap>#s', $html, $m, PREG_OFFSET_CAPTURE ) ) {
             return $html;
         }
         $block  = $m[0][0];
         $offset = $m[0][1];
 
-        $new = str_replace( 'onethird', 'onefourth', $block );
-        // The last SR tab (Vimeo) carries the rounded right edge; ours takes it.
-        $new = str_replace( '<sr-tab right onefourth', '<sr-tab none onefourth', $new );
-        // Every existing tab must also hide the Livid settings group.
-        $new = preg_replace( '/data-hide="([^"]*)"/', 'data-hide="$1,.sr_media_settings_livid"', $new );
-
-        $tab = '<sr-tab right onefourth data-v="livid" data-sh=".sr_media_settings_livid, .sr_media_settings_nothtml5" data-hide=".sr_media_settings_html5,.sr_media_settings_youtube,.sr_media_settings_vimeo,.sr_media_settings_nothtml5" onchange="editor.elements.video.resetsrc" data-undoredo="editor.elements.video.resetsrc">' . esc_html__( 'Livid', 'livid' ) . '</sr-tab>';
-        $new = str_replace( '</sr-tabs-wrap>', $tab . '</sr-tabs-wrap>', $new );
+        $count = preg_match_all( '#<sr-tab\s[^>]*>#', $block, $tabs );
+        if ( 3 !== $count && 4 !== $count ) {
+            return $html;
+        }
+        $providers = [ 'html5', 'youtube', 'vimeo', 'tiktok' ];
+        $width     = 3 === $count ? 'onethird' : 'onefourth';
+        $new_width = 3 === $count ? 'onefourth' : 'onefifth';
+        $changes   = [];
+        $livid_tab = '';
+        foreach ( $tabs[0] as $i => $opening_tag ) {
+            $native = new \WP_HTML_Tag_Processor( $opening_tag );
+            $native->next_tag();
+            $provider = $providers[ $i ];
+            $group    = '.sr_media_settings_' . $provider;
+            $show     = $native->get_attribute( 'data-sh' );
+            $hide     = $native->get_attribute( 'data-hide' );
+            if ( $provider !== $native->get_attribute( 'data-v' ) || null === $native->get_attribute( $width )
+                || ! is_string( $show ) || false === strpos( $show, $group ) || ! is_string( $hide ) ) {
+                return $html;
+            }
+            $native->remove_attribute( $width );
+            $native->set_attribute( $new_width, true );
+            if ( $i === $count - 1 ) {
+                if ( null === $native->get_attribute( 'right' ) ) {
+                    return $html;
+                }
+                $livid = new \WP_HTML_Tag_Processor( $native->get_updated_html() );
+                $livid->next_tag();
+                $livid->set_attribute( 'data-v', 'livid' );
+                $livid->set_attribute( 'data-sh', str_replace( $group, '.sr_media_settings_livid', $show ) );
+                $livid->set_attribute( 'data-hide', $hide . ',' . $group );
+                $livid_tab = $livid->get_updated_html() . esc_html__( 'Livid', 'livid' ) . '</sr-tab>';
+                $native->remove_attribute( 'right' );
+                $native->set_attribute( 'none', true );
+            }
+            $native->set_attribute( 'data-hide', $hide . ',.sr_media_settings_livid' );
+            $changes[ $opening_tag ] = $native->get_updated_html();
+        }
+        $changes['</sr-tabs-wrap>'] = $livid_tab . '</sr-tabs-wrap>';
+        $new = strtr( $block, $changes );
 
         $settings = '<sr-wrap basic class="sr_media_settings_livid">'
             . '<sr-input wide><input name="Livid URL" style="padding-right:80px" r="bg.video.src" replace data-onupdate="editor.elements.video.updateSrc" data-undoredo="editor.elements.video.updateSrc" viewchild="layer_basics" type="text" validate validatecall="isValidLividUrl">'
