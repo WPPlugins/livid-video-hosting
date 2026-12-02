@@ -1,5 +1,12 @@
 # @livid/vimeo-migrator-wordpress
 
+## 2.2.3
+
+### Patch Changes
+
+- 4e4a0c8: Enable the Livid player controls by default on new Slider Revolution video layers. Clicking the selected video on the editing canvas a second time pauses it, even if playback is still starting. Keep the player visible when a video pauses or ends without a poster, so viewers can resume or replay it.
+- 4e4a0c8: Fix Slider Revolution layers never hearing that a Livid video started playing, paused or ended. The script registered for those events before the embed had loaded, so the registrations were lost. It now registers when the embed announces that it is ready, and again if the embed reloads. Advancing to the next slide when a video ends, the end-time trim, the poster on pause and stopping other media all depend on these events.
+
 ## 2.2.2
 
 ### Patch Changes

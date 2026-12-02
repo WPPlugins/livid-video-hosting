@@ -3,7 +3,7 @@ Tags: video, embed, vimeo, livid, migration
 Requires at least: 6.5
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 2.2.2
+Stable tag: 2.2.3
 License: MIT
 License URI: https://opensource.org/licenses/MIT
 
@@ -126,6 +126,10 @@ The visitor's browser loads Livid players and preview images where they are embe
 These interactions are in line with Livid's [terms of service](https://support.livid.com/article/18-livid-terms-of-service) and [privacy policy](https://support.livid.com/article/17-livid-privacy-policy).
 
 == Changelog ==
+
+= 2.2.3 =
+* Enable the Livid player controls by default on new Slider Revolution video layers. Clicking the selected video on the editing canvas a second time pauses it, even if playback is still starting. Keep the player visible when a video pauses or ends without a poster, so viewers can resume or replay it.
+* Fix Slider Revolution layers never hearing that a Livid video started playing, paused or ended. The script registered for those events before the embed had loaded, so the registrations were lost. It now registers when the embed announces that it is ready, and again if the embed reloads. Advancing to the next slide when a video ends, the end-time trim, the poster on pause and stopping other media all depend on these events.
 
 = 2.2.2 =
 * Restore video source settings in Slider Revolution 7.2.15 and preserve the Livid video tab in earlier Slider Revolution 7 editors.

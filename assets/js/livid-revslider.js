@@ -61,16 +61,17 @@
 			}
 			if (!data || data.context !== 'player.js' || !data.event) return;
 			var h = self.handlers[data.event];
-			if (h) h(data.value);
+			if (h) h(data.value, data.listener);
 		};
 		window.addEventListener('message', this._onMessage);
 	}
 
 	PlayerjsBridge.prototype = {
-		send: function (method, value) {
+		send: function (method, value, listener) {
 			if (!this.iframe || !this.iframe.contentWindow) return;
 			var msg = { context: 'player.js', version: '2.0', method: method };
 			if (value !== undefined) msg.value = value;
+			if (listener !== undefined) msg.listener = listener;
 			try {
 				this.iframe.contentWindow.postMessage(JSON.stringify(msg), this.origin || '*');
 			} catch (e) { /* iframe may be gone mid-teardown */ }
@@ -90,6 +91,10 @@
 	// and the values passed to SR's higher-level wiring line up.
 	var STATES = { unstarted: -1, ended: 0, playing: 1, paused: 2 };
 
+	// What the embed reports about playback, each to registered listeners only.
+	var PLAYBACK_EVENTS = ['play', 'pause', 'ended', 'timeupdate'];
+	var pauseSequence = 0;
+
 	function LividPlayer(container, el, options) {
 		this.container = container;
 		this.containerId = container && container.id;
@@ -104,6 +109,7 @@
 		this.listeners = {};
 		this.lastPlayerState = null;
 		this.requestedAction = null;
+		this.pauseCheck = null;
 		this.pauseBy = null;
 		this.currentTime = 0;
 
@@ -225,19 +231,33 @@
 			var origin;
 			try { origin = new URL(src, location.href).origin; } catch (e) { origin = '*'; }
 			this.bridge = new PlayerjsBridge(iframe, origin);
-			// The embed's Player.js receiver stays dormant — emitting nothing,
-			// not even in reply to addEventListener — until playback starts,
-			// then broadcasts ready + play + timeupdate to any listener. So we
-			// just listen; activation happens via play() (or background=1
-			// autoplay for slide backgrounds).
+			// The iframe has not loaded yet, so the registrations these calls
+			// post never reach the embed's Player.js receiver. They set the
+			// handlers; onReady registers again once the receiver announces
+			// itself, which it does unasked. Playback starts via play() (or
+			// background=1 autoplay for slide backgrounds).
 			this.bridge.on('ready', this.onReady.bind(this));
 			this.bridge.on('play', this.onPlay.bind(this));
 			this.bridge.on('pause', this.onPause.bind(this));
 			this.bridge.on('ended', this.onEnded.bind(this));
 			this.bridge.on('timeupdate', this.onTimeUpdate.bind(this));
+			this.bridge.handlers.getPaused = function (paused, listener) {
+				if (paused !== true || !listener || !this.pausePending() || listener !== this.pauseCheck.listener) return;
+				// An already-paused embed need not send a pause event.
+				this.pauseCheck = null;
+				if (this.isPlaying()) this.onPause();
+			}.bind(this);
 		},
 
 		onReady: function () {
+			// The receiver sends play/pause/ended/timeupdate only to listeners
+			// it has been told about, and it is listening now. Register on
+			// every ready: an embed that reloaded has a new receiver.
+			var bridge = this.bridge;
+			if (bridge) {
+				PLAYBACK_EVENTS.forEach(function (name) { bridge.send('addEventListener', name); });
+			}
+
 			if (this.playerReady) return;
 			this.playerReady = true;
 
@@ -265,10 +285,16 @@
 
 			// If SR asked for a pause before the receiver woke, honour it now
 			// (play is handled by the pump in play()).
-			if (this.requestedAction === 'pause') this.bridge.send('pause');
+			if (this.requestedAction === 'pause') this.sendPause();
 		},
 
 		onPlay: function () {
+			if (this.pausePending()) {
+				// A play from before the last canvas click has just arrived.
+				this.sendPause();
+				return;
+			}
+			this.requestedAction = 'play';
 			window.clearInterval(this._playPoll);
 			this._playPoll = null;
 			this.lastPlayerState = STATES.playing;
@@ -280,6 +306,8 @@
 		},
 
 		onPause: function () {
+			this.pauseCheck = null;
+			if (this.lastPlayerState === STATES.paused) return;
 			this.lastPlayerState = STATES.paused;
 			this.playingList('remove');
 			this.dispatch('paused');
@@ -287,6 +315,7 @@
 		},
 
 		onEnded: function () {
+			this.pauseCheck = null;
 			this.lastPlayerState = STATES.ended;
 			this.playingList('remove');
 			this.dispatch('finished');
@@ -314,37 +343,53 @@
 
 		play: function () {
 			this.requestedAction = 'play';
-			// A single play sent before the receiver has loaded is lost, so
-			// pump it until the video actually starts (onPlay clears the pump).
+			if (this._playPoll || (this.isPlaying() && !this.pausePending())) return;
+			this.pauseCheck = null;
+			if (this.bridge) this.bridge.send('play');
+			// A play sent before the receiver can start playback can be lost.
+			// Each attempt owns its interval and deadline until acknowledged.
 			var self = this;
-			if (this._playPoll) return;
-			// A ready ack doesn't mean playback started — the receiver drops a
-			// play sent too early without queuing it — so keep sending until we
-			// actually observe the playing state (onPlay clears the pump).
-			var attempt = function () {
-				if (!self.bridge || self.requestedAction !== 'play' || self.lastPlayerState === STATES.playing) {
-					window.clearInterval(self._playPoll);
+			var deadline = Date.now() + 20000;
+			var poll = window.setInterval(function () {
+				if (self._playPoll !== poll) return;
+				if (!self.bridge || Date.now() >= deadline) {
+					window.clearInterval(poll);
 					self._playPoll = null;
 					return;
 				}
 				self.bridge.send('play');
-			};
-			attempt();
-			if (this.lastPlayerState !== STATES.playing) {
-				this._playPoll = window.setInterval(attempt, 400);
-				window.setTimeout(function () {
-					window.clearInterval(self._playPoll);
-					self._playPoll = null;
-				}, 20000);
-			}
+			}, 400);
+			this._playPoll = poll;
 		},
 
 		pause: function (by) {
 			this.pauseBy = by;
 			this.requestedAction = 'pause';
+			if (this._playPoll || this.isPlaying()) {
+				this.pauseCheck = { deadline: 0 };
+			}
 			window.clearInterval(this._playPoll);
 			this._playPoll = null;
-			if (this.bridge) this.bridge.send('pause');
+			this.sendPause();
+		},
+
+		pausePending: function () {
+			if (this.pauseCheck && this.pauseCheck.deadline && Date.now() >= this.pauseCheck.deadline) {
+				this.pauseCheck = null;
+			}
+			return !!this.pauseCheck;
+		},
+
+		sendPause: function () {
+			if (!this.bridge) return;
+			this.bridge.send('pause');
+			if (this.playerReady && this.pausePending()) {
+				// Once confirmed, play events from the embed's own controls are
+				// authoritative again. An unanswered check must also expire.
+				if (!this.pauseCheck.deadline) this.pauseCheck.deadline = Date.now() + 2000;
+				this.pauseCheck.listener = 'sr7-livid-pause-' + (++pauseSequence);
+				this.bridge.send('getPaused', undefined, this.pauseCheck.listener);
+			}
 		},
 
 		rewind: function (e) {
@@ -357,7 +402,7 @@
 		},
 
 		toggle: function () {
-			if (this.lastPlayerState === STATES.playing) this.pause();
+			if (this._playPoll || (this.isPlaying() && !this.pausePending())) this.pause();
 			else this.play();
 		},
 
@@ -399,8 +444,20 @@
 			}
 		},
 
-		// Fade the container to reveal a poster on pause/end (SR's html5
-		// behaviour), when the layer opts into Show Poster if Paused.
+		hasPoster: function () {
+			var poster = this.options.poster || {};
+			if (typeof poster.src === 'string' && poster.src.trim()) return true;
+
+			// A feed can supply its cover after the player was constructed.
+			var rendered = this.el && this.el.querySelector && this.el.querySelector('sr7-poster');
+			if (!rendered) return false;
+			if (/url\(\s*["']?[^)"'\s]/i.test(rendered.style.backgroundImage)) return true;
+			var image = rendered.querySelector('img[src]');
+			return !!(image && image.getAttribute('src').trim());
+		},
+
+		// Keep a content video's controls reachable when there is no cover
+		// to replace it. Slide backgrounds retain SR's hide-on-pause setting.
 		showHide: function () {
 			if (!this.container) return;
 			if (this.lastPlayerState === STATES.playing) {
@@ -408,8 +465,8 @@
 				this.hidden = false;
 			} else if (this.canHide && this.pauseBy !== 'scroll' &&
 				(this.lastPlayerState === STATES.paused || this.lastPlayerState === STATES.ended)) {
-				this.container.style.opacity = '0';
-				this.hidden = true;
+				this.hidden = this.isSlideBg || this.hasPoster();
+				this.container.style.opacity = this.hidden ? '0' : '1';
 			}
 		},
 
@@ -436,6 +493,7 @@
 		remove: function () {
 			window.clearInterval(this._playPoll);
 			this._playPoll = null;
+			this.pauseCheck = null;
 			if (this.resizeObserver) {
 				this.resizeObserver.disconnect();
 				this.resizeObserver = null;

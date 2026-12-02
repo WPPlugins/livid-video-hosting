@@ -95,7 +95,7 @@
 					preload: 'auto',
 					pauseTimer: false,
 					loop: false,
-					noInteract: true,
+					noInteract: false,
 					nextSlide: false,
 					type: 'livid',
 					poster: { src: '', showOnPause: true },
